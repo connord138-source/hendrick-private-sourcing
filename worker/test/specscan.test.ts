@@ -51,6 +51,20 @@ describe('valueCar', () => {
     expect(r).toMatchObject({ kind: 'ok', confidence: 'low', marketValue: 98000 })
   })
 
+  it('ignores estimate-only codes: rule_not_set with medium confidence is high', async () => {
+    const body = okBody({ confidence: 'medium', withheld: ['rule_not_set'] })
+    const r = await valueCar(VIN, 1, env, mock(reply(body)))
+    expect(r).toMatchObject({ kind: 'ok', confidence: 'high', withheld: [] })
+    expect((r as any).raw).toEqual(body)
+  })
+
+  it('rule_not_set plus a real gate code with a value is low, filtered list returned', async () => {
+    const body = okBody({ confidence: 'high', withheld: ['rule_not_set', 'too_few_listings'] })
+    const r = await valueCar(VIN, 1, env, mock(reply(body)))
+    expect(r).toMatchObject({ kind: 'ok', confidence: 'low', withheld: ['too_few_listings'] })
+    expect((r as any).raw).toEqual(body)
+  })
+
   it('429 daily_cap retries after Retry-After', async () => {
     const f = mock(reply({ ok: false, error: 'daily_cap' }, 429, { 'Retry-After': '3600' }))
     expect(await valueCar(VIN, 1, env, f)).toEqual({ kind: 'retry', afterSeconds: 3600 })

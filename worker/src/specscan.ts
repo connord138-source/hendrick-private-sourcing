@@ -18,6 +18,9 @@ export type ValueResult =
 const RETRY_SERVER_ERROR_SECONDS = 600
 const RETRY_DEFAULT_CAP_SECONDS = 3600
 
+// Codes about SpecScan's dealer estimate (margins are deliberately unset), not the market value.
+const ESTIMATE_ONLY_CODES = new Set(['rule_not_set', 'no_acquisition_base'])
+
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
 function mapConfidence(label: unknown, withheld: string[], marketValue: number | null): Confidence {
@@ -77,7 +80,9 @@ export async function valueCar(
     return { kind: 'fatal', error: 'bad_response' }
   }
 
-  const withheld: string[] = Array.isArray(s.withheld) ? s.withheld.filter((w: unknown): w is string => typeof w === 'string') : []
+  const withheld: string[] = (Array.isArray(s.withheld) ? s.withheld : []).filter(
+    (w: unknown): w is string => typeof w === 'string' && !ESTIMATE_ONLY_CODES.has(w)
+  )
   const marketValue = num(s.market_value)
   return {
     kind: 'ok',
