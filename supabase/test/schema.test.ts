@@ -1,11 +1,13 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '@sourcing/shared'
 
-const MIGRATIONS = ['001_init.sql', '002_specscan_health.sql']
-const migrations = MIGRATIONS.map((f) => readFileSync(fileURLToPath(new URL(`../migrations/${f}`, import.meta.url)), 'utf8'))
+// Every migration in the folder, in file-name order (001, 002, 003, …).
+const DIR = fileURLToPath(new URL('../migrations/', import.meta.url))
+const MIGRATIONS = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort()
+const migrations = MIGRATIONS.map((f) => readFileSync(DIR + f, 'utf8'))
 
 // Roles and the auth schema are provided by Supabase; stub them here.
 const preamble = `
@@ -91,5 +93,17 @@ describe('schema', () => {
     )
     expect(r.rows.map((x) => x.relname).sort()).toEqual([...TABLES].sort())
     expect(r.rows.every((x) => x.relrowsecurity)).toBe(true)
+  })
+
+  it('runs all migrations in order, 003 included', () => {
+    expect(MIGRATIONS.slice(0, 3)).toEqual(['001_init.sql', '002_specscan_health.sql', '003_lock_tables.sql'])
+  })
+
+  it('leaves no RLS policies on the seven tables: only the service role can read or write', async () => {
+    const r = await db.query<{ tablename: string; policyname: string }>(
+      `select tablename, policyname from pg_policies where schemaname = 'public' and tablename = any($1)`,
+      [TABLES],
+    )
+    expect(r.rows).toEqual([])
   })
 })

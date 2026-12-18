@@ -21,8 +21,10 @@ function fakeFetch(pushover: () => Response = () => reply({ status: 1 })) {
       const h = new Headers(init?.headers)
       if (h.get('apikey') !== 'anon-key') return reply({ msg: 'no apikey' }, 401)
       const token = h.get('Authorization')
-      if (token === 'Bearer good') return reply({ id: 'u1', email: 'connor@example.test' })
-      if (token === 'Bearer stranger') return reply({ id: 'u2', email: 'someone@else.test' })
+      const confirmed = { email_confirmed_at: '2026-12-01T00:00:00Z' }
+      if (token === 'Bearer good') return reply({ id: 'u1', email: 'connor@example.test', ...confirmed })
+      if (token === 'Bearer stranger') return reply({ id: 'u2', email: 'someone@else.test', ...confirmed })
+      if (token === 'Bearer unconfirmed') return reply({ id: 'u3', email: 'other@example.test', email_confirmed_at: null })
       return reply({ msg: 'invalid JWT' }, 401)
     }
     throw new Error(`unexpected fetch ${url}`)
@@ -108,6 +110,12 @@ describe('auth and CORS', () => {
 
   it('a valid token whose email is not allowed → 403', async () => {
     const r = await call(seeded(), 'GET', '/api/cars', { token: 'stranger' })
+    expect(r.status).toBe(403)
+    expect(r.body).toEqual({ error: 'forbidden' })
+  })
+
+  it('an allowed email that is not confirmed → 403', async () => {
+    const r = await call(seeded(), 'GET', '/api/cars', { token: 'unconfirmed' })
     expect(r.status).toBe(403)
     expect(r.body).toEqual({ error: 'forbidden' })
   })
