@@ -68,7 +68,10 @@ async function route(ctx: Ctx): Promise<Response> {
   if (a === 'cars' && parts.length === 1 && method === 'GET') return (await user()) ?? listCars(ctx)
   if (a === 'cars' && parts.length === 3 && c === 'vin' && method === 'PATCH') return (await user()) ?? setVin(ctx, b)
   if (a === 'cars' && parts.length === 3 && c === 'outcome' && method === 'PUT') return (await user()) ?? setOutcome(ctx, b)
-  if (a === 'settings' && parts.length === 1 && method === 'GET') return (await user()) ?? getSettings(ctx)
+  if (a === 'settings' && parts.length === 1 && method === 'GET') {
+    // The scraper reads the settings for its searches with the ingest key; only the page may change them.
+    return (hasIngestKey(ctx.request, ctx.env) ? null : await user()) ?? getSettings(ctx)
+  }
   if (a === 'settings' && parts.length === 1 && method === 'PUT') return (await user()) ?? putSettings(ctx)
   if (a === 'health' && parts.length === 1 && method === 'GET') {
     return (hasIngestKey(ctx.request, ctx.env) ? null : await user()) ?? getHealth(ctx)

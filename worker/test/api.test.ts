@@ -326,6 +326,16 @@ describe('settings', () => {
     expect(r.body).toEqual({ settings: DEFAULT_SETTINGS })
   })
 
+  it('GET also takes the ingest key (the scraper reads its searches); PUT does not', async () => {
+    const store = memoryStore({ settings: { relistDays: 21 } as Partial<Settings> as Settings })
+    const r = await call(store, 'GET', '/api/settings', { token: null, ingestKey: env.INGEST_KEY })
+    expect(r.status).toBe(200)
+    expect(r.body.settings.relistDays).toBe(21)
+    expect((await call(store, 'GET', '/api/settings', { token: null, ingestKey: 'wrong' })).status).toBe(401)
+    const put = await call(store, 'PUT', '/api/settings', { token: null, ingestKey: env.INGEST_KEY, body: { settings: valid() } })
+    expect(put.status).toBe(401)
+  })
+
   it('partial stored margins are deep-merged with the defaults', async () => {
     const store = memoryStore({ settings: { margins: { under: 0.25 } as Settings['margins'], relistDays: 21 } })
     const r = await call(store, 'GET', '/api/settings')
