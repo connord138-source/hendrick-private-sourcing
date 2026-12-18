@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+.env.*
+.superpowers/
+.wrangler/
+coverage/
+scraper/test/fixtures/live/
