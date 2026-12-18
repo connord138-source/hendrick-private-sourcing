@@ -170,6 +170,15 @@ describe('GET /api/cars', () => {
     expect(ids((await call(store, 'GET', '/api/cars?tab=needs_vin')).body)).toEqual(['c2'])
   })
 
+  it('F6: a price-less `new` car shows only under all', async () => {
+    const store = seeded()
+    store.tables.cars.push(car({ id: 'c5', vin: VIN3, status: 'new', alert: null, last_event_at: later(-1) }))
+    expect(ids((await call(store, 'GET', '/api/cars?tab=all')).body)).toContain('c5')
+    for (const tab of ['deals', 'review', 'needs_vin']) {
+      expect(ids((await call(store, 'GET', `/api/cars?tab=${tab}`)).body)).not.toContain('c5')
+    }
+  })
+
   it('an unknown tab → 400', async () => {
     const r = await call(seeded(), 'GET', '/api/cars?tab=sold')
     expect(r.status).toBe(400)

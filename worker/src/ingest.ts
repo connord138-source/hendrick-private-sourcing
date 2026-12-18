@@ -49,13 +49,22 @@ export async function ingestListings(store: Store, listings: unknown[], now: str
       skip('bad_url') // the page links to it; never store javascript:, data: or junk
       continue
     }
-    const check = passesCriteria(item, settings)
+    let stored: PostRow | null
+    try {
+      stored = await store.findPost(item.source, item.sourceId)
+    } catch (e) {
+      console.error(`ingest: ${item.source} ${item.sourceId} lookup failed: ${e instanceof Error ? e.message : e}`)
+      skip('error')
+      continue
+    }
+    const l = stored ? withStoredText(item, stored) : item
+    const check = passesCriteria(l, settings)
     if (!check.ok) {
       skip(check.reason ?? 'criteria')
       continue
     }
     try {
-      await ingestOne(store, item, settings, now, notify)
+      await ingestOne(store, l, stored, settings, now, notify)
       accepted++
       results.push({ ...id, status: 'accepted' })
     } catch (e) {
@@ -72,6 +81,22 @@ function idOf(item: unknown): { source: string; sourceId: string } {
   return {
     source: typeof l.source === 'string' ? l.source : '',
     sourceId: typeof l.sourceId === 'string' ? l.sourceId : '',
+  }
+}
+
+/**
+ * A card-level re-send of a stored post (empty description, maybe empty title or location) judged
+ * alone could fail the criteria the full post passed, e.g. a make named only in the description.
+ * Fill its empty text from the stored post first. (Mileage text is not stored; the description,
+ * which usually carries it, is.)
+ */
+function withStoredText(l: RawListing, stored: PostRow): RawListing {
+  const fill = (sent: string, kept: string | null) => (sent.trim() === '' && kept ? kept : sent)
+  return {
+    ...l,
+    title: fill(l.title, stored.title),
+    description: fill(l.description, stored.description),
+    locationText: fill(l.locationText, stored.location_text),
   }
 }
 
@@ -133,16 +158,19 @@ async function findCar(store: Store, l: RawListing, p: Parsed, post: PostRow | n
   return null
 }
 
-async function ingestOne(store: Store, l: RawListing, s: Settings, now: string, notify: Notify): Promise<void> {
-  const p = parseListing(l)
-  if (!p) return // passesCriteria already required a make match
-  const existingPost = await store.findPost(l.source, l.sourceId)
+async function ingestOne(
+  store: Store, l: RawListing, existingPost: PostRow | null, s: Settings, now: string, notify: Notify,
+): Promise<void> {
+  const parsed = parseListing(l)
+  if (!parsed) return // passesCriteria already required a make match
+  // A re-send without a price never wipes a known one.
+  const p = existingPost && parsed.price === null ? { ...parsed, price: existingPost.price } : parsed
   const car = await findCar(store, l, p, existingPost)
 
   const carId = car ? car.id : (await store.insertCar(newCar(p, now))).id
   const priorPrice = existingPost?.price ?? null
   const postDropped = priorPrice !== null && p.price !== null && isPriceDrop(priorPrice, p.price)
-  const askingBefore = car && postDropped ? await askingPrice(store, car.id) : null
+  const askingBefore = car ? await askingPrice(store, car.id) : null
   const postId = await upsertPost(store, l, p, carId, existingPost, now)
   if (!existingPost || priorPrice !== p.price) {
     await store.addPriceHistory({ post_id: postId, price: p.price, seen_at: now })
@@ -152,12 +180,13 @@ async function ingestOne(store: Store, l: RawListing, s: Settings, now: string, 
     return
   }
 
+  const askingAfter = await askingPrice(store, car.id)
   let event: CarEvent | null = null
   if (isRelist(car.last_seen_at, now, s.relistDays)) event = 'relist'
-  else if (postDropped) {
-    // Only a drop that lowers the car's asking price (its cheapest post) is an event.
-    const askingAfter = await askingPrice(store, car.id)
-    if (askingBefore !== null && askingAfter !== null && askingAfter < askingBefore) event = 'price_drop'
+  else if (askingBefore !== null && askingAfter !== null) {
+    // A drop in the car's asking price (its cheapest post): this post's own drop of ≥ $500 that lowers
+    // asking at all, or asking lowered by ≥ $500 however it happened (e.g. a cheaper second post).
+    if ((postDropped && askingAfter < askingBefore) || isPriceDrop(askingBefore, askingAfter)) event = 'price_drop'
   }
 
   const patch: Partial<NewCar> = { last_seen_at: now }
@@ -170,7 +199,11 @@ async function ingestOne(store: Store, l: RawListing, s: Settings, now: string, 
   if ((car.title_status === null || car.title_status === 'unknown') && p.title_status !== 'unknown') {
     patch.title_status = p.title_status
   }
-  if (car.status === 'needs_vin' && (car.vin ?? patch.vin) && mileage !== null) patch.status = 'pending_value'
+  if ((car.status === 'needs_vin' || car.status === 'new') && (car.vin ?? patch.vin) && mileage !== null) {
+    // Only a car with an asking price is worth a SpecScan call; a price-less one waits as `new`.
+    const status = askingAfter !== null ? 'pending_value' : 'new'
+    if (status !== car.status) patch.status = status
+  }
   if (event) {
     patch.last_event = event
     patch.last_event_at = now
@@ -189,7 +222,7 @@ async function ingestOne(store: Store, l: RawListing, s: Settings, now: string, 
 function newCar(p: Parsed, now: string): NewCar {
   return {
     vin: p.vin, fuzzy_key: fuzzyKey(p), year: p.year, make: p.make, model: p.model, trim: null, mileage: p.mileage,
-    status: p.vin && p.mileage !== null ? 'pending_value' : 'needs_vin',
+    status: p.vin && p.mileage !== null ? (p.price !== null ? 'pending_value' : 'new') : 'needs_vin',
     alert: null, alerted_at: null, first_seen_at: now, last_seen_at: now, is_relist: false,
     distance_miles: p.distance, title_status: p.title_status, last_event: 'new', last_event_at: now, retry_after: null,
   }

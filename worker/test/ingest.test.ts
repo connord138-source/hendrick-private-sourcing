@@ -120,10 +120,11 @@ describe('POST /ingest pipeline', () => {
     expect(notify).toHaveBeenCalledTimes(1)
     expect(notify).toHaveBeenCalledWith(store.tables.cars[0].id, 'new')
 
-    // Craigslist post of the same car, no VIN, 300 miles further on the odometer, similar price.
+    // Craigslist post of the same car, no VIN, 300 miles further on the odometer, similar price
+    // (under $500 cheaper: a bigger gap would lower asking enough to be a price drop, F8).
     const cl = listing({
       source: 'craigslist', sourceId: 'cl-9', url: 'https://cl/9', title: '2019 Porsche 911 GT3 Touring',
-      description: '14,300 miles', priceText: '$158,500', locationText: 'Wilmington, NC',
+      description: '14,300 miles', priceText: '$159,600', locationText: 'Wilmington, NC',
     })
     await ingest(store, [cl], later(60), notify)
     await ingest(store, [fb, cl], later(120), notify)
@@ -246,6 +247,77 @@ describe('POST /ingest pipeline', () => {
     expect(store.tables.cars[0]).toMatchObject({ is_relist: false, last_event: 'new' })
     await ingest(store, [fb], later(27 * DAY + 1))
     expect(store.tables.cars[0]).toMatchObject({ is_relist: true, last_event: 'relist', last_event_at: later(27 * DAY + 1) })
+  })
+
+  it('F2: an accepted post whose make is only in its description stays accepted on a card re-send with empty text', async () => {
+    const store = memoryStore()
+    const detail = listing({
+      title: 'Weekend car, must see', description: `2019 Porsche 911 GT3. Clean title, 14,000 miles, VIN ${VIN1}`,
+      mileageText: '', priceText: '$160,000', locationText: 'Raleigh, NC',
+    })
+    expect((await ingest(store, [detail])).body.results[0].status).toBe('accepted')
+    const card = listing({ title: 'Weekend car, must see', description: '', mileageText: '', priceText: '$150,000', locationText: '', sellerType: 'unknown' })
+    const { body } = await ingest(store, [card], later(60))
+    expect(body.results).toEqual([{ source: 'facebook', sourceId: 'fb-1', status: 'accepted' }])
+    expect(store.tables.posts).toHaveLength(1)
+    expect(store.tables.posts[0]).toMatchObject({ price: 150000, last_seen_at: later(60), location_text: 'Raleigh, NC' })
+    expect(store.tables.cars).toHaveLength(1)
+    expect(store.tables.cars[0]).toMatchObject({ vin: VIN1, mileage: 14000 })
+  })
+
+  it('F3: a re-send without a price keeps the stored price and adds no price_history row', async () => {
+    const store = memoryStore()
+    const fb = listing({ description: `14,000 miles VIN ${VIN1}` })
+    await ingest(store, [fb])
+    await ingest(store, [{ ...fb, priceText: '' }], later(60))
+    expect(store.tables.posts[0]).toMatchObject({ price: 160000, last_seen_at: later(60) })
+    expect(store.tables.price_history).toEqual([{ post_id: store.tables.posts[0].id, price: 160000, seen_at: NOW }])
+  })
+
+  it('F6: VIN and mileage but no price → status new, not valued; a later price promotes it to pending_value', async () => {
+    const store = memoryStore()
+    const fb = listing({ description: `14,000 miles VIN ${VIN1}`, priceText: '' })
+    await ingest(store, [fb])
+    expect(store.tables.cars[0]).toMatchObject({ vin: VIN1, mileage: 14000, status: 'new' })
+    const fetchFn = fetchSeq(() => reply(specscanOk()))
+    await valuatePending(store, env, later(5), { fetchFn })
+    expect(fetchFn).not.toHaveBeenCalled()
+
+    await ingest(store, [fb], later(30))
+    expect(store.tables.cars[0].status).toBe('new')
+    await ingest(store, [{ ...fb, priceText: '$160,000' }], later(60))
+    expect(store.tables.cars[0].status).toBe('pending_value')
+  })
+
+  it('F6: a price-less needs_vin car that gains a VIN goes to new, not pending_value', async () => {
+    const store = memoryStore()
+    await ingest(store, [listing({ priceText: '' })])
+    expect(store.tables.cars[0].status).toBe('needs_vin')
+    await ingest(store, [listing({ source: 'craigslist', sourceId: 'cl-1', priceText: '', description: `14,100 miles. VIN ${VIN1}` })], later(30))
+    expect(store.tables.cars).toHaveLength(1)
+    expect(store.tables.cars[0]).toMatchObject({ vin: VIN1, status: 'new' })
+  })
+
+  it('F8: a cheaper second post that lowers asking by ≥ $500 is a price drop and re-runs the alert', async () => {
+    const store = memoryStore()
+    const notify = vi.fn(async () => {})
+    await ingest(store, [listing({ description: `14,000 miles VIN ${VIN1}`, priceText: '$175,000' })], NOW, notify)
+    await valuatePending(store, env, later(5), { fetchFn: fetchSeq(() => reply(specscanOk())), notify })
+    expect(store.tables.cars[0]).toMatchObject({ status: 'valued', alert: 'no_deal' })
+
+    const cl = listing({ source: 'craigslist', sourceId: 'cl-1', url: 'https://cl/1', description: `14,000 miles VIN ${VIN1}`, priceText: '$165,000' })
+    await ingest(store, [cl], later(60), notify)
+    expect(store.tables.cars).toHaveLength(1)
+    expect(store.tables.cars[0]).toMatchObject({ alert: 'push', last_event: 'price_drop', last_event_at: later(60) })
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledWith(store.tables.cars[0].id, 'price_drop')
+  })
+
+  it('F8: a second post under $500 cheaper is not a price drop', async () => {
+    const store = memoryStore()
+    await ingest(store, [listing({ description: `14,000 miles VIN ${VIN1}` })])
+    await ingest(store, [listing({ source: 'craigslist', sourceId: 'cl-1', description: `14,000 miles VIN ${VIN1}`, priceText: '$159,600' })], later(60))
+    expect(store.tables.cars[0].last_event).toBe('new')
   })
 
   it('a relist of a valued push car alerts again', async () => {
