@@ -6,10 +6,10 @@
  * saves, signs in or submits a form.
  *
  * ASSUMPTIONS (unchecked until Task 14): the search path `<FB_MARKETPLACE_BASE>/search` and its query
- * parameter names minPrice, minYear, maxMileage, sortBy=creation_time_descend, exact=false.
+ * parameter names minPrice, minYear, maxMileage, radius (km), sortBy=creation_time_descend, exact=false.
  */
 import { passesCriteria, type RawListing, type Settings } from '@sourcing/shared'
-import { loadConfig } from '../config'
+import { DEFAULT_FB_RADIUS_KM, loadConfig } from '../config'
 import { LoginStateError, type LoginState, type Source, type SourceContext } from './types'
 import { detectLoginState, parseDetail, parseResults, type Card } from './facebook/parse'
 
@@ -28,12 +28,12 @@ const SEARCH_TERMS: Record<string, string> = {
 }
 
 /** The saved-search URL for one make, or null when the make has no search term. */
-export function searchUrl(base: string, make: string, s: Settings): string | null {
+export function searchUrl(base: string, make: string, s: Settings, radiusKm: number = DEFAULT_FB_RADIUS_KM): string | null {
   const term = SEARCH_TERMS[make]
   if (!term) return null
   return (
     `${base.replace(/\/+$/, '')}/search?query=${encodeURIComponent(term)}` +
-    `&minPrice=${s.minPrice}&minYear=${s.minYear}&maxMileage=${s.maxMiles}&sortBy=creation_time_descend&exact=false`
+    `&minPrice=${s.minPrice}&minYear=${s.minYear}&maxMileage=${s.maxMiles}&radius=${radiusKm}&sortBy=creation_time_descend&exact=false`
   )
 }
 
@@ -52,7 +52,7 @@ const cardListing = (c: Card, seenAt: string): RawListing => ({
 })
 
 /** `marketplaceBase` is read at run time (after scraper/.env is loaded). */
-export function createFacebookSource(marketplaceBase: () => string): Source {
+export function createFacebookSource(marketplaceBase: () => string, radiusKm: () => number = () => DEFAULT_FB_RADIUS_KM): Source {
   async function currentState(ctx: SourceContext): Promise<LoginState> {
     return detectLoginState(await ctx.page.content(), ctx.page.url())
   }
@@ -81,7 +81,7 @@ export function createFacebookSource(marketplaceBase: () => string): Source {
       const cards: Card[] = []
       const ids = new Set<string>()
       for (const make of ctx.settings.makes) {
-        const url = searchUrl(base, make, ctx.settings)
+        const url = searchUrl(base, make, ctx.settings, radiusKm())
         if (!url) {
           ctx.log(`no search term for make "${make}"; skipped`)
           continue
@@ -141,4 +141,4 @@ export function createFacebookSource(marketplaceBase: () => string): Source {
   }
 }
 
-export const facebookSource = createFacebookSource(() => loadConfig().fbMarketplaceBase)
+export const facebookSource = createFacebookSource(() => loadConfig().fbMarketplaceBase, () => loadConfig().fbRadiusKm)

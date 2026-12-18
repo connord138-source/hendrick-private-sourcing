@@ -118,11 +118,12 @@ describe('searchUrl', () => {
   it('builds one URL per make from the settings', () => {
     const s: Settings = { ...DEFAULT_SETTINGS, minPrice: 70_000, minYear: 2017, maxMiles: 50_000 }
     expect(searchUrl(`${BASE}/`, 'Porsche', s)).toBe(
-      `${BASE}/search?query=Porsche&minPrice=70000&minYear=2017&maxMileage=50000&sortBy=creation_time_descend&exact=false`,
+      `${BASE}/search?query=Porsche&minPrice=70000&minYear=2017&maxMileage=50000&radius=805&sortBy=creation_time_descend&exact=false`,
     )
     const terms = DEFAULT_SETTINGS.makes.map((m) => new URL(searchUrl(BASE, m, s)!).searchParams.get('query'))
     expect(terms).toEqual(['Porsche', 'Ferrari', 'Lamborghini', 'McLaren', 'AMG', 'BMW M', 'Audi RS'])
     expect(searchUrl(BASE, 'Toyota', s)).toBeNull()
+    expect(searchUrl(BASE, 'Porsche', s, 160)).toContain('&radius=160&')
   })
 })
 
@@ -313,7 +314,7 @@ describe('facebookSource.collect', () => {
   it('search URLs come from the base and the settings', async () => {
     const { ctx, visits } = fakeCtx({ settings: { makes: ['BMW M'], minPrice: 65_000 } })
     await source.collect(ctx)
-    expect(visits[0]).toBe(`${BASE}/search?query=BMW%20M&minPrice=65000&minYear=2015&maxMileage=60000&sortBy=creation_time_descend&exact=false`)
+    expect(visits[0]).toBe(`${BASE}/search?query=BMW%20M&minPrice=65000&minYear=2015&maxMileage=60000&radius=805&sortBy=creation_time_descend&exact=false`)
   })
 })
 
@@ -337,5 +338,12 @@ describe('loadConfig: FB_MARKETPLACE_BASE', () => {
     expect(DEFAULT_FB_MARKETPLACE_BASE).toBe('https://www.facebook.com/marketplace/wilmington')
     expect(loadConfig({ FB_MARKETPLACE_BASE: ' https://www.facebook.com/marketplace/108234/ ' }, 'linux', '/home/x').fbMarketplaceBase)
       .toBe('https://www.facebook.com/marketplace/108234')
+  })
+  it('FB_RADIUS_KM defaults to 805 and ignores bad values', async () => {
+    const { loadConfig } = await import('../src/config')
+    expect(loadConfig({}, 'linux', '/home/x').fbRadiusKm).toBe(805)
+    expect(loadConfig({ FB_RADIUS_KM: '400' }, 'linux', '/home/x').fbRadiusKm).toBe(400)
+    expect(loadConfig({ FB_RADIUS_KM: 'abc' }, 'linux', '/home/x').fbRadiusKm).toBe(805)
+    expect(loadConfig({ FB_RADIUS_KM: '-5' }, 'linux', '/home/x').fbRadiusKm).toBe(805)
   })
 })

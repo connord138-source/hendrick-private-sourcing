@@ -76,6 +76,7 @@ Keys never go in chat or email. Paste them only into the places named in these g
    - `INGEST_URL`: the Worker address from the cloud setup, with nothing after `.workers.dev`
    - `INGEST_KEY`: the same key you stored as the Worker secret `INGEST_KEY` (it is in your scratch note from `docs/deploy-cloud.md` step 11)
    - `FB_MARKETPLACE_BASE`: leave empty for now; step 11 sets it
+   - `FB_RADIUS_KM`: leave empty. It defaults to 805 (500 miles, Marketplace's largest distance), which covers far-tier cars.
    - `DATA_DIR`: leave empty. The browser profile, queue and logs then live in `%LOCALAPPDATA%\sourcing`. Set it only if you want them elsewhere.
 
    `scraper\.env` is not part of the repo and must never be committed or shared.
@@ -89,14 +90,14 @@ Keys never go in chat or email. Paste them only into the places named in these g
    ```
 
    A Chromium window opens on Facebook's sign-in page.
-10. In that window, sign in with the Facebook account the scraper will use, and clear any security prompt. When it works the PowerShell window prints `Logged in. You can close this window.` and the browser closes. (It waits up to 10 minutes. If it says `No Facebook sign-in after 10 minutes`, run the command again.)
-11. Set the Marketplace location. The scraper's window closes by itself as soon as sign-in works, so use your normal browser (Chrome or Edge) signed in to the same Facebook account. Go to https://www.facebook.com/marketplace/, click the location, set it to **Wilmington, North Carolina** with the **largest radius**, and apply. Copy the address from the address bar up to and including the location part, and leave off anything after it (a `?` and what follows, or `/search...`). It looks like this (your location part may be a number instead of a name):
+10. In that window, sign in with the Facebook account the scraper will use, and clear any security prompt. When it works the PowerShell window prints `Logged in. You can close this window.` and the browser closes. If the window closes before you finish a security prompt, run the command again and finish the prompt. (It waits up to 10 minutes. If it says `No Facebook sign-in after 10 minutes`, run the command again.)
+11. Set the Marketplace city. The scraper's window closes by itself as soon as sign-in works, so use your normal browser (Chrome or Edge) signed in to the same Facebook account. Go to https://www.facebook.com/marketplace/, click the location, set it to **Wilmington, North Carolina**, and apply. Copy the address from the address bar up to and including the location part, and leave off anything after it (a `?` and what follows, or `/search...`). It looks like this (your location part may be a number instead of a name):
 
     ```
     https://www.facebook.com/marketplace/wilmington
     ```
 
-    Paste it after `FB_MARKETPLACE_BASE=` in `scraper\.env` and save.
+    Paste it after `FB_MARKETPLACE_BASE=` in `scraper\.env` and save. The address sets the city only. The distance comes from `FB_RADIUS_KM`, which the scraper adds to every search itself, so the radius you pick in your own browser does not matter.
 
 ## Save sample pages (needed once)
 
@@ -124,13 +125,15 @@ Wait for the developer's tuned update, then update the PC (see "Updating later")
     The Chromium window opens, loads searches and closes at the end. Lines print as it goes.
 15. Check:
     - The page (your Cloudflare Pages address) shows listings on the **All seen** tab.
-    - The page's **Health** tab shows a recent "last OK" time for Facebook and Craigslist.
+    - The page's **Health** tab shows a recent **Last OK** time for Facebook and Craigslist.
+
+16. Check the distance. Open one of the saved search pages from the `--save-fixtures` run, or watch the scraper's own Facebook window on a search during a run. Confirm that listings from far away (Charlotte, Richmond, Atlanta) appear, not only local cars. If only local cars show, tell the developer.
 
     If a source shows a problem instead, see "When a push says Facebook needs you" and "Logs" below.
 
 ## Keep the PC awake
 
-16. Set the power plan to never sleep or hibernate while plugged in:
+17. Set the power plan to never sleep or hibernate while plugged in:
 
     ```powershell
     powercfg /change standby-timeout-ac 0
@@ -145,7 +148,7 @@ The scraper must run in your signed-in session because its browser window has to
 
 ### Option A: PowerShell (quickest)
 
-17. Open PowerShell in the repo folder and run this whole block:
+18. Open PowerShell in the repo folder and run this whole block:
 
     ```powershell
     $repo = (Get-Location).Path
@@ -164,7 +167,7 @@ The scraper must run in your signed-in session because its browser window has to
 
 ### Option B: Task Scheduler screens
 
-17. Open **Task Scheduler** (Start menu) and click **Create Task** (not "Basic Task").
+18. Open **Task Scheduler** (Start menu) and click **Create Task** (not "Basic Task").
     - **General:** name `Hendrick Sourcing Scraper`. Select **Run only when user is logged on**. Leave **Run with highest privileges** unticked.
     - **Triggers → New:** **Begin the task:** At log on, **Specific user:** your user. Tick **Enabled**. OK.
     - **Actions → New:** **Start a program**. Program: `cmd.exe`. Arguments: `/c npm run start -w scraper`. **Start in:** the full path of the repo folder (for example `C:\Users\you\hendrick-private-sourcing`). OK.
@@ -173,7 +176,7 @@ The scraper must run in your signed-in session because its browser window has to
 
 ### Check it
 
-18. Start it without signing out, then look:
+19. Start it without signing out, then look:
 
     ```powershell
     Start-ScheduledTask -TaskName "Hendrick Sourcing Scraper"
@@ -196,7 +199,7 @@ When you send a problem to the developer, send the log lines, not your keys or t
 
 ## When a push says Facebook needs you
 
-Facebook sometimes shows a security check or signs the account out. The scraper stops visiting Facebook and sends one push titled "Sourcing problem".
+Facebook sometimes shows a security check or signs the account out. The scraper stops visiting Facebook and sends one push titled `Sourcing problem: facebook`.
 
 1. Go to the PC and look at the scraper's Chromium window.
 2. Clear the check (or sign in again) in that window. Do not close the window.
@@ -237,5 +240,6 @@ Do this after the first real run and the scheduled task are working.
 ## Known limits
 
 - The Facebook and Craigslist readers were built against sample pages. They need one tuning pass after you send the saved pages (steps 12 and 13). Until then they may miss listings or fields.
+- The Facebook distance setting (`radius` in the search address) is unconfirmed until the far-listings check after the first `--once` run.
 - Facebook pausing on a security check is expected from time to time. It needs you (see above).
 - Craigslist can block the PC's internet address for a while if it sees too many requests. The Health tab shows it; it usually clears on its own. Do not retry in a loop.
