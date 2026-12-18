@@ -1,0 +1,5 @@
+{
+  "name": "hendrick-private-sourcing",
+  "private": true,
+  "workspaces": ["shared", "supabase", "worker", "web", "scraper"]
+}
