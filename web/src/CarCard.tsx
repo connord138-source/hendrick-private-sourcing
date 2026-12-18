@@ -1,5 +1,5 @@
 import type { Api } from './api'
-import { ago, CONFIDENCE_TEXT, carTitle, miles, money, SOURCE_NAME } from './format'
+import { ago, CONFIDENCE_TEXT, carTitle, miles, money, safeHref, SOURCE_NAME } from './format'
 import { OutcomeControl } from './OutcomeControl'
 import type { CarView } from './types'
 
@@ -36,13 +36,26 @@ function PriceSpread({ car }: { car: CarView }) {
   )
 }
 
+/** "View on …" links for the car's posts, skipping any URL that is not http(s). */
+export function postLinks(car: CarView): { href: string; label: string }[] {
+  return car.posts.flatMap((p) => {
+    const href = safeHref(p.url)
+    return href ? [{ href, label: `View on ${SOURCE_NAME[p.source]}` }] : []
+  })
+}
+
 export function CarCard({ car, api }: { car: CarView; api: Api }) {
   const title = carTitle(car)
-  const photo = car.posts.find((p) => p.photo_urls.length > 0)?.photo_urls[0]
+  const photo = car.posts.flatMap((p) => p.photo_urls).map(safeHref).find(Boolean)
   const listed = car.posts.length ? car.posts[0].first_seen_at : car.first_seen_at
   const sources = [...new Set(car.posts.map((p) => SOURCE_NAME[p.source]))]
   const v = car.valuation
   const titleId = `car-title-${car.id}`
+  const specscan = safeHref(v?.specscan_url)
+  const links = [
+    ...postLinks(car),
+    ...(specscan ? [{ href: specscan, label: 'SpecScan report' }] : []),
+  ]
 
   return (
     <article className="car" aria-labelledby={titleId}>
@@ -90,16 +103,11 @@ export function CarCard({ car, api }: { car: CarView; api: Api }) {
           </div>
         </dl>
         <p className="links">
-          {car.posts.map((p) => (
-            <a key={p.url} href={p.url} target="_blank" rel="noopener">
-              View on {SOURCE_NAME[p.source]}
+          {links.map((l) => (
+            <a key={l.href} href={l.href} target="_blank" rel="noopener">
+              {l.label}
             </a>
           ))}
-          {v?.specscan_url && (
-            <a href={v.specscan_url} target="_blank" rel="noopener">
-              SpecScan report
-            </a>
-          )}
         </p>
         <OutcomeControl car={car} api={api} />
       </div>

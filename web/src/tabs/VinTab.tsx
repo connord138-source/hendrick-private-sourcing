@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ApiError, errorText, type Api } from '../api'
-import { carTitle, money, SOURCE_NAME } from '../format'
+import { postLinks } from '../CarCard'
+import { carTitle, money } from '../format'
 import { Empty, LoadError, Loading } from '../Status'
 import type { CarView } from '../types'
 import { useLoad } from '../useLoad'
@@ -48,9 +49,9 @@ function VinCard({ car, api, onDone }: { car: CarView; api: Api; onDone: (id: st
         </header>
         <p className="vin-price">{money(car.asking)}</p>
         <p className="links">
-          {car.posts.map((p) => (
-            <a key={p.url} href={p.url} target="_blank" rel="noopener">
-              View on {SOURCE_NAME[p.source]}
+          {postLinks(car).map((l) => (
+            <a key={l.href} href={l.href} target="_blank" rel="noopener">
+              {l.label}
             </a>
           ))}
         </p>

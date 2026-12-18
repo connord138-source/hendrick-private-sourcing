@@ -47,6 +47,19 @@ describe('POST /ingest auth and shape', () => {
     )
     expect(body.skipped).toHaveLength(4)
   })
+
+  it('skips a listing whose url is not http(s) as bad_url', async () => {
+    const store = memoryStore()
+    const { body } = await ingest(store, [
+      listing({ sourceId: 'js', url: 'javascript:alert(1)' }),
+      listing({ sourceId: 'data', url: 'data:text/html,x' }),
+      listing({ sourceId: 'junk', url: 'not a url' }),
+      listing({ sourceId: 'ok', url: 'https://www.facebook.com/marketplace/item/1' }),
+    ])
+    expect(body.accepted).toBe(1)
+    expect(body.skipped).toEqual([{ reason: 'bad_url', count: 3 }])
+    expect(store.tables.posts.map((p: { url: string }) => p.url)).toEqual(['https://www.facebook.com/marketplace/item/1'])
+  })
 })
 
 describe('POST /ingest pipeline', () => {

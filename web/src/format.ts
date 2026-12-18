@@ -27,3 +27,14 @@ export const CONFIDENCE_TEXT = {
 } as const
 
 export const SOURCE_NAME = { facebook: 'Facebook', craigslist: 'Craigslist', specscan: 'SpecScan' } as const
+
+/** The URL if it is http(s), else undefined. Post and SpecScan URLs come from outside; never link anything else. */
+export function safeHref(url: string | null | undefined): string | undefined {
+  if (!url) return undefined
+  try {
+    const u = new URL(url)
+    return u.protocol === 'http:' || u.protocol === 'https:' ? url : undefined
+  } catch {
+    return undefined
+  }
+}

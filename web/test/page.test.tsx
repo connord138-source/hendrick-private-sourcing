@@ -19,6 +19,27 @@ describe('Deals tab', () => {
   })
 })
 
+describe('unsafe links', () => {
+  it('renders no link for a javascript: post URL or a data: SpecScan URL', async () => {
+    const bad = car({
+      posts: [{ ...car().posts[0], url: 'javascript:alert(1)' }],
+      valuation: { ...car().valuation!, specscan_url: 'data:text/html,x' },
+    })
+    renderApp({ handler: ({ path }) => (path.startsWith('/api/cars?tab=deals') ? { body: { cars: [bad] } } : undefined) })
+    const card = await screen.findByRole('article', { name: /2019 Porsche 911 GT3/ })
+    expect(within(card).queryByRole('link', { name: /view on/i })).not.toBeInTheDocument()
+    expect(within(card).queryByRole('link', { name: /specscan report/i })).not.toBeInTheDocument()
+    expect(card.querySelector('a[href^="javascript:"], a[href^="data:"]')).toBeNull()
+  })
+
+  it('Get the VIN renders no link for a javascript: post URL', async () => {
+    const bad = car({ id: 'car-9', vin: null, status: 'needs_vin', valuation: null, posts: [{ ...car().posts[0], url: 'javascript:alert(1)' }] })
+    renderApp({ hash: '#/vin', handler: ({ path }) => (path.startsWith('/api/cars?tab=needs_vin') ? { body: { cars: [bad] } } : undefined) })
+    const card = await screen.findByRole('article', { name: /2019 Porsche 911 GT3/ })
+    expect(within(card).queryByRole('link', { name: /view on/i })).not.toBeInTheDocument()
+  })
+})
+
 describe('car link from a push', () => {
   it('#/car/:id shows that car', async () => {
     renderApp({

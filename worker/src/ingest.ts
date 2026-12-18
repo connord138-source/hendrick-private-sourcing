@@ -38,6 +38,10 @@ export async function ingestListings(store: Store, listings: unknown[], now: str
       skip('invalid')
       continue
     }
+    if (!isHttpUrl(item.url)) {
+      skip('bad_url') // the page links to it; never store javascript:, data: or junk
+      continue
+    }
     const check = passesCriteria(item, settings)
     if (!check.ok) {
       skip(check.reason ?? 'criteria')
@@ -52,6 +56,15 @@ export async function ingestListings(store: Store, listings: unknown[], now: str
     }
   }
   return { accepted, skipped: [...skipped].map(([reason, count]) => ({ reason, count })) }
+}
+
+function isHttpUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
 }
 
 function isRawListing(x: unknown): x is RawListing {
