@@ -5,6 +5,10 @@ import { isUnsentPush, type CarRow, type HealthSource, type PostRow, type Store,
 export const PUSHOVER_URL = 'https://api.pushover.net/1/messages.json'
 export const UNSENT_BATCH = 10
 export const DIGEST_LINES = 15
+/** Pushover rejects longer messages. */
+export const MESSAGE_MAX = 1024
+/** The cron leaves pushes this fresh to the immediate notify, so the two never send the same event. */
+export const CRON_PUSH_DELAY_MS = 2 * 60_000
 
 type PushoverEnv = Pick<Env, 'PUSHOVER_TOKEN' | 'PUSHOVER_USER' | 'PAGE_URL'>
 type Message = { title: string; message: string; url: string; url_title: string; priority: 0 | 1 }
@@ -102,13 +106,28 @@ export async function sendPush(
   return sent
 }
 
-/** Push a car if it has an unsent push; false when there is nothing to send or the send failed. */
-async function pushCar(store: Store, env: PushoverEnv, carId: string, now: string, fetchFn?: typeof fetch): Promise<boolean> {
+/**
+ * Push a car if it has an unsent push; false when there is nothing to send or the send failed.
+ * `minAgeMs` skips a car whose triggering time (relist / price drop: last_event_at; otherwise the
+ * latest valuation) is newer than that, leaving it to the immediate notify.
+ */
+async function pushCar(
+  store: Store,
+  env: PushoverEnv,
+  carId: string,
+  now: string,
+  fetchFn?: typeof fetch,
+  minAgeMs = 0,
+): Promise<boolean> {
   const car = await store.getCar(carId)
   if (!car || !isUnsentPush(car)) return false
   const valuation = await store.latestValuation(carId)
+  if (!valuation) return false
+  const eventDriven = (car.last_event === 'relist' || car.last_event === 'price_drop') && car.last_event_at !== null
+  const triggeredAt = eventDriven ? car.last_event_at! : valuation.valued_at
+  if (Date.parse(now) - Date.parse(triggeredAt) < minAgeMs) return false
   const priced = (await store.listPosts(carId)).filter((p) => p.price !== null)
-  if (!valuation || priced.length === 0) return false
+  if (priced.length === 0) return false
   const cheapest = priced.reduce((a, b) => (b.price! < a.price! ? b : a))
   return sendPush(car, valuation, cheapest, env, store, now, fetchFn)
 }
@@ -120,11 +139,11 @@ export function notifier(store: Store, env: PushoverEnv, now: string, fetchFn?: 
   }
 }
 
-/** Cron: send up to 10 unsent pushes. Returns how many were sent. */
+/** Cron: send up to 10 unsent pushes at least 2 min past their trigger. Returns how many were sent. */
 export async function sendUnsentPushes(store: Store, env: PushoverEnv, now: string, fetchFn?: typeof fetch): Promise<number> {
   let sent = 0
   for (const car of await store.listUnsentPushes(UNSENT_BATCH)) {
-    if (await pushCar(store, env, car.id, now, fetchFn)) sent++
+    if (await pushCar(store, env, car.id, now, fetchFn, CRON_PUSH_DELAY_MS)) sent++
   }
   return sent
 }
@@ -139,15 +158,30 @@ export async function sendDailyDigest(store: Store, env: PushoverEnv, now: strin
     const value = valuation.market_value
     lines.push(
       `${name(car.year, car.make, car.model)} · Asking ${asking === null ? '?' : dollars(asking)} · ` +
-        `Value ${value === null ? '?' : dollars(value)} · ${carLink(env, car.id)}`,
+        `Value ${value === null ? '?' : dollars(value)}`,
     )
   }
-  if (cars.length > DIGEST_LINES) lines.push(`and ${cars.length - DIGEST_LINES} more`)
   return pushover(
-    { title: `Daily review: ${cars.length} cars`, message: lines.join('\n'), url: env.PAGE_URL, url_title: 'Open page', priority: 0 },
+    {
+      title: `Daily review: ${cars.length} cars`,
+      message: fitDigest(lines, cars.length),
+      url: `${env.PAGE_URL}/#/review`,
+      url_title: 'Open review list',
+      priority: 0,
+    },
     env,
     fetchFn,
   )
+}
+
+/** Drop lines from the end into "and {k} more" until the message fits Pushover's limit. */
+function fitDigest(lines: string[], total: number): string {
+  for (let shown = lines.length; shown >= 0; shown--) {
+    const rest = total - shown
+    const message = [...lines.slice(0, shown), ...(rest > 0 ? [`and ${rest} more`] : [])].join('\n')
+    if (message.length <= MESSAGE_MAX || shown === 0) return message
+  }
+  return ''
 }
 
 /** Plain health message; the once-only logic lives with the caller. */

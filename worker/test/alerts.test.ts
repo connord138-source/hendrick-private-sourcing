@@ -138,6 +138,28 @@ describe('sendUnsentPushes', () => {
     expect(await sendUnsentPushes(store, env, NOW, fn)).toBe(0)
   })
 
+  it('leaves a push under 2 minutes old to the immediate notify, sends it at 3 minutes', async () => {
+    const store = memoryStore({
+      cars: [gt3({ last_event_at: later(-60), first_seen_at: later(-60) })],
+      posts: [post()],
+      valuations: [valuation({ valued_at: later(-1) })],
+    })
+    const r = fetchRouter(() => reply({}))
+    expect(await sendUnsentPushes(store, env, NOW, r.fn)).toBe(0)
+    expect(r.fn).not.toHaveBeenCalled()
+    expect(store.tables.cars[0].alerted_at).toBeNull()
+    expect(await sendUnsentPushes(store, env, later(2), r.fn)).toBe(1)
+    expect(store.tables.cars[0].alerted_at).toBe(later(2))
+  })
+
+  it('a fresh price drop is timed from last_event_at, not the older valuation', async () => {
+    const car = gt3({ alerted_at: later(-100), last_event: 'price_drop', last_event_at: later(-1) })
+    const store = memoryStore({ cars: [car], posts: [post()], valuations: [valuation({ valued_at: later(-200) })] })
+    const r = fetchRouter(() => reply({}))
+    expect(await sendUnsentPushes(store, env, NOW, r.fn)).toBe(0)
+    expect(await sendUnsentPushes(store, env, later(2), r.fn)).toBe(1)
+  })
+
   it('skips review, page and no_deal cars', async () => {
     const cars = (['review', 'page', 'no_deal'] as const).map((alert, i) => gt3({ id: `c${i}`, vin: null, alert }))
     const store = memoryStore({ cars, posts: [post()], valuations: [valuation()] })
@@ -304,11 +326,14 @@ describe('sendDailyDigest', () => {
     const r = fetchRouter(() => reply({}))
     expect(await sendDailyDigest(store, env, NOW, r.fn)).toBe(true)
     expect(r.pushes).toHaveLength(1)
-    expect(r.pushes[0]).toMatchObject({ title: 'Daily review: 3 cars', priority: '0' })
+    expect(r.pushes[0]).toMatchObject({
+      title: 'Daily review: 3 cars', priority: '0',
+      url: 'https://page.example.test/#/review', url_title: 'Open review list',
+    })
     expect(r.pushes[0].message.split('\n')).toEqual([
-      '2020 McLaren 720S · Asking $150,000 · Value $250,000 · https://page.example.test/#/car/c2',
-      '2019 Porsche 911 · Asking $150,000 · Value $171,000 · https://page.example.test/#/car/c1',
-      '2019 Porsche 911 · Asking $150,000 · Value $171,000 · https://page.example.test/#/car/c5',
+      '2020 McLaren 720S · Asking $150,000 · Value $250,000',
+      '2019 Porsche 911 · Asking $150,000 · Value $171,000',
+      '2019 Porsche 911 · Asking $150,000 · Value $171,000',
     ])
   })
 
@@ -322,7 +347,7 @@ describe('sendDailyDigest', () => {
   it('17 cars → 15 lines and "and 2 more"', async () => {
     const ids = Array.from({ length: 17 }, (_, i) => `c${i}`)
     const store = memoryStore({
-      cars: ids.map((id) => reviewCar(id)),
+      cars: ids.map((id, i) => reviewCar(id, { year: 2000 + i })),
       posts: ids.map((id) => post({ id: `p-${id}`, car_id: id, source_id: id })),
       valuations: ids.map((id, i) => valuation({ car_id: id, valued_at: later(-i) })),
     })
@@ -331,9 +356,28 @@ describe('sendDailyDigest', () => {
     const lines = r.pushes[0].message.split('\n')
     expect(r.pushes[0].title).toBe('Daily review: 17 cars')
     expect(lines).toHaveLength(16)
-    expect(lines[0]).toContain('/#/car/c0')
-    expect(lines[14]).toContain('/#/car/c14')
+    expect(lines[0]).toBe('2000 Porsche 911 · Asking $139,500 · Value $171,000')
+    expect(lines[14]).toMatch(/^2014 Porsche/)
     expect(lines[15]).toBe('and 2 more')
+  })
+
+  it('17 long-named cars: lines are dropped into "and k more" until the message fits 1024 characters', async () => {
+    const ids = Array.from({ length: 17 }, (_, i) => `c${i}`)
+    const longModel = 'Aventador LP 780-4 Ultimae Roadster Final Edition Ad Personam'
+    const store = memoryStore({
+      cars: ids.map((id) => reviewCar(id, { make: 'Lamborghini', model: longModel })),
+      posts: ids.map((id) => post({ id: `p-${id}`, car_id: id, source_id: id, price: 1234567 })),
+      valuations: ids.map((id, i) => valuation({ car_id: id, market_value: 1234567, valued_at: later(-i) })),
+    })
+    const r = fetchRouter(() => reply({}))
+    await sendDailyDigest(store, env, NOW, r.fn)
+    const msg = r.pushes[0].message
+    const lines = msg.split('\n')
+    expect(msg.length).toBeLessThanOrEqual(1024)
+    expect(lines.length).toBeLessThan(16)
+    expect(lines.at(-1)).toBe(`and ${17 - (lines.length - 1)} more`)
+    // One more line would not have fit.
+    expect(msg.length + lines[0].length + 1).toBeGreaterThan(1024)
   })
 })
 
