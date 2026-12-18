@@ -1,0 +1,134 @@
+import { createClient } from '@supabase/supabase-js'
+import type { Env } from './env'
+import { isUnsentPush, mergeSettings, type CarRow, type PostRow, type ReviewedCar, type Store, type ValuationRow } from './store'
+
+/** Supabase-backed Store (service key, bypasses RLS). Thin mapping; not unit tested. */
+export function supabaseStore(env: Pick<Env, 'SUPABASE_URL' | 'SUPABASE_SERVICE_KEY'>): Store {
+  const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const check = <T>(r: { data: T; error: { message: string } | null }): T => {
+    if (r.error) throw new Error(`supabase: ${r.error.message}`)
+    return r.data
+  }
+  const toValuation = (v: any): ValuationRow => ({ ...v, margin: v.margin === null ? null : Number(v.margin) })
+
+  return {
+    async loadSettings() {
+      const row = check(await db.from('settings').select('data').eq('id', 1).maybeSingle())
+      return mergeSettings(row?.data)
+    },
+    async findPost(source, sourceId) {
+      return check(await db.from('posts').select('*').eq('source', source).eq('source_id', sourceId).maybeSingle())
+    },
+    async getCar(carId) {
+      return check(await db.from('cars').select('*').eq('id', carId).maybeSingle())
+    },
+    async findCarByVin(vin) {
+      return check(await db.from('cars').select('*').eq('vin', vin).maybeSingle())
+    },
+    async findCarsByFuzzyKeys(keys) {
+      return check(await db.from('cars').select('*').in('fuzzy_key', keys)) ?? []
+    },
+    async insertCar(car) {
+      return check(await db.from('cars').insert(car).select('*').single()) as CarRow
+    },
+    async updateCar(carId, patch) {
+      check(await db.from('cars').update(patch).eq('id', carId))
+    },
+    async insertPost(post) {
+      return check(await db.from('posts').insert(post).select('*').single()) as PostRow
+    },
+    async updatePost(postId, patch) {
+      check(await db.from('posts').update(patch).eq('id', postId))
+    },
+    async listPosts(carId) {
+      return check(await db.from('posts').select('*').eq('car_id', carId)) ?? []
+    },
+    async addPriceHistory(row) {
+      check(await db.from('price_history').insert(row))
+    },
+    async listPendingCars(now, limit) {
+      return (
+        check(
+          await db
+            .from('cars')
+            .select('*')
+            .eq('status', 'pending_value')
+            .or(`retry_after.is.null,retry_after.lte.${now}`)
+            .order('first_seen_at', { ascending: true })
+            .limit(limit),
+        ) ?? []
+      )
+    },
+    async deferPendingCars(retryAfter) {
+      check(
+        await db
+          .from('cars')
+          .update({ retry_after: retryAfter })
+          .eq('status', 'pending_value')
+          .or(`retry_after.is.null,retry_after.lt.${retryAfter}`),
+      )
+    },
+    async saveValuation(row) {
+      check(await db.from('valuations').insert(row))
+    },
+    async latestValuation(carId) {
+      const row = check(
+        await db.from('valuations').select('*').eq('car_id', carId).order('valued_at', { ascending: false }).limit(1).maybeSingle(),
+      )
+      return row ? toValuation(row) : null
+    },
+    async claimCar(carId, now, until) {
+      const rows = check(
+        await db
+          .from('cars')
+          .update({ retry_after: until })
+          .eq('id', carId)
+          .eq('status', 'pending_value')
+          .or(`retry_after.is.null,retry_after.lte.${now}`)
+          .select('id'),
+      )
+      return (rows ?? []).length === 1
+    },
+    async listUnsentPushes(limit) {
+      // PostgREST cannot compare two columns, so fetch the candidates and finish the test here.
+      const rows: CarRow[] =
+        check(
+          await db
+            .from('cars')
+            .select('*')
+            .eq('alert', 'push')
+            .or('alerted_at.is.null,last_event.in.(relist,price_drop)')
+            .order('last_event_at', { ascending: true }),
+        ) ?? []
+      return rows.filter(isUnsentPush).slice(0, limit)
+    },
+    async listReviewedSince(since) {
+      const cars: CarRow[] = check(await db.from('cars').select('*').eq('alert', 'review')) ?? []
+      if (cars.length === 0) return []
+      const vals: any[] =
+        check(
+          await db
+            .from('valuations')
+            .select('*')
+            .in('car_id', cars.map((c) => c.id))
+            .gte('valued_at', since)
+            .order('valued_at', { ascending: false }),
+        ) ?? []
+      const out: ReviewedCar[] = []
+      for (const car of cars) {
+        const v = vals.find((x) => x.car_id === car.id) // newest first, so the latest
+        if (v) out.push({ car, valuation: toValuation(v) })
+      }
+      return out.sort((a, b) => Date.parse(b.valuation.valued_at) - Date.parse(a.valuation.valued_at))
+    },
+    async getSourceHealth(source) {
+      return check(await db.from('source_health').select('*').eq('source', source).maybeSingle())
+    },
+    async updateSourceHealth(source, patch) {
+      check(await db.from('source_health').upsert({ source, ...patch }, { onConflict: 'source' }))
+    },
+  }
+}
+

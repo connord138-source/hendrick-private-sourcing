@@ -5,8 +5,13 @@ compatibility_date = "2026-12-01"
 [vars]
 # Fill in SpecScan's backend base URL, no trailing slash: "https://<fill in>"
 SPECSCAN_URL = "https://<fill in>"
+# Base URL of the sourcing web page, no trailing slash: "https://<fill in>.pages.dev"
+PAGE_URL = "https://<fill in>"
 
-# Secrets are never put here. Set them with `npx wrangler secret put <NAME>`.
+# Secrets are never put here. Set them with `npx wrangler secret put <NAME>`:
+# Alerts need PUSHOVER_TOKEN and PUSHOVER_USER.
 
 [triggers]
-crons = ["*/5 * * * *"]
+# Every 5 min: value pending cars, then send unsent pushes.
+# 12:00 UTC = 7 am Eastern (standard time): daily review digest.
+crons = ["*/5 * * * *", "0 12 * * *"]

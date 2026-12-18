@@ -8,6 +8,9 @@ export const env: Env = {
   INGEST_KEY: 'ingest-secret',
   SUPABASE_URL: 'https://db.example.test',
   SUPABASE_SERVICE_KEY: 'service-key',
+  PUSHOVER_TOKEN: 'po-token',
+  PUSHOVER_USER: 'po-user',
+  PAGE_URL: 'https://page.example.test',
 }
 
 // Valid check digits.
@@ -64,4 +67,23 @@ export function ingestRequest(listings: unknown, key: string | null = env.INGEST
     headers,
     body: raw ?? JSON.stringify({ listings }),
   })
+}
+
+export const PUSHOVER = 'https://api.pushover.net/1/messages.json'
+
+/**
+ * fetch mock that routes by URL: Pushover calls get `pushover()`, everything else (SpecScan)
+ * gets `specscan()`. `pushes` holds the form fields of each Pushover request.
+ */
+export function fetchRouter(specscan: () => Response, pushover: () => Response = () => reply({ status: 1 })) {
+  const pushes: Record<string, string>[] = []
+  const fn = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === PUSHOVER) {
+      pushes.push(Object.fromEntries(new URLSearchParams(String(init?.body))))
+      return pushover()
+    }
+    return specscan()
+  }) as unknown as typeof fetch & ReturnType<typeof vi.fn>
+  const specscanCalls = () => fn.mock.calls.filter((c: any[]) => c[0] !== PUSHOVER).length
+  return { fn, pushes, specscanCalls }
 }

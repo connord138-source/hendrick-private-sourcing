@@ -1,32 +1,55 @@
 import { valueCar } from './specscan'
 import { applyAlert, noNotify, valuationTerms, type Notify } from './decide'
+import { sendHealthAlert } from './alerts'
 import type { Env } from './env'
-import type { Store, ValuationRow } from './store'
+import type { NewCar, Store, ValuationRow } from './store'
 
 export const VALUATE_BATCH = 20
+/** How long a run holds a car it is valuing, so an overlapping run skips it. */
+export const CLAIM_MINUTES = 10
+
+/** SpecScan refusing the partner key itself: no car can be valued until Connor fixes it. */
+const KEY_REFUSED = new Set(['unauthorized', 'partner_paused', 'server_calls_only', 'http_401', 'http_403'])
 
 export type ValuateDeps = { fetchFn?: typeof fetch; notify?: Notify }
 
-/** Cron: value up to 20 pending cars; stop at the first retry and defer every pending car. */
+const minutesAfter = (now: string, minutes: number) => new Date(Date.parse(now) + minutes * 60_000).toISOString()
+
+/**
+ * Cron: value up to 20 pending cars. Each car is claimed before SpecScan is called. Stops at the
+ * first retry (deferring every pending car) or when SpecScan refuses the key (one health alert).
+ */
 export async function valuatePending(store: Store, env: Env, now: string, deps: ValuateDeps = {}): Promise<void> {
   const notify = deps.notify ?? noNotify
   const settings = await store.loadSettings()
   const cars = await store.listPendingCars(now, VALUATE_BATCH)
+  let healthChecked = false
 
   for (const car of cars) {
     if (!car.vin || car.mileage === null) {
       await store.updateCar(car.id, { status: 'needs_vin' })
       continue
     }
+    if (!(await store.claimCar(car.id, now, minutesAfter(now, CLAIM_MINUTES)))) continue
+
     const r = await valueCar(car.vin, car.mileage, env, deps.fetchFn)
     if (r.kind === 'retry') {
-      await store.deferPendingCars(new Date(Date.parse(now) + r.afterSeconds * 1000).toISOString())
+      await store.deferPendingCars(minutesAfter(now, r.afterSeconds / 60))
+      return
+    }
+    if (r.kind === 'fatal' && KEY_REFUSED.has(r.error)) {
+      console.warn(`valuate: SpecScan refused the partner key: ${r.error}`)
+      await keyRefused(store, env, r.error, deps.fetchFn)
       return
     }
     if (r.kind === 'fatal') {
       console.warn(`valuate: car ${car.id} failed: ${r.error}`)
       await store.updateCar(car.id, { status: 'error' })
       continue
+    }
+    if (!healthChecked) {
+      healthChecked = true
+      await keyAccepted(store, now)
     }
     const valuation: ValuationRow = {
       car_id: car.id,
@@ -41,7 +64,34 @@ export async function valuatePending(store: Store, env: Env, now: string, deps: 
       valued_at: now,
     }
     await store.saveValuation(valuation)
-    await store.updateCar(car.id, { status: 'valued', retry_after: null })
-    await applyAlert(store, car, valuation, settings, notify)
+    const patch: Partial<NewCar> = { status: 'valued', retry_after: null }
+    const trim = car.trim ?? trimFrom(r.raw)
+    if (trim !== car.trim) patch.trim = trim
+    await store.updateCar(car.id, patch)
+    await applyAlert(store, { ...car, trim }, valuation, settings, notify)
+  }
+}
+
+function trimFrom(raw: unknown): string | null {
+  const t = (raw as { vehicle?: { trim?: unknown } } | null)?.vehicle?.trim
+  return typeof t === 'string' && t.trim() !== '' ? t.trim() : null
+}
+
+/** One health alert per refusal spell; `alerted` stays false if the send fails, so the next run tries again. */
+async function keyRefused(store: Store, env: Env, error: string, fetchFn?: typeof fetch): Promise<void> {
+  const health = await store.getSourceHealth('specscan')
+  if (health?.alerted) {
+    if (health.last_error !== error) await store.updateSourceHealth('specscan', { last_error: error })
+    return
+  }
+  const sent = await sendHealthAlert('specscan', `SpecScan key refused: ${error}`, env, fetchFn)
+  await store.updateSourceHealth('specscan', { last_error: error, alerted: sent })
+}
+
+/** A successful valuation re-arms the key-refused alert. */
+async function keyAccepted(store: Store, now: string): Promise<void> {
+  const health = await store.getSourceHealth('specscan')
+  if (health && (health.alerted || health.last_error !== null)) {
+    await store.updateSourceHealth('specscan', { alerted: false, last_error: null, last_ok_at: now })
   }
 }

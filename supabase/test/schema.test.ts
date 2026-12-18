@@ -4,10 +4,8 @@ import { PGlite } from '@electric-sql/pglite'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '@sourcing/shared'
 
-const migration = readFileSync(
-  fileURLToPath(new URL('../migrations/001_init.sql', import.meta.url)),
-  'utf8',
-)
+const MIGRATIONS = ['001_init.sql', '002_specscan_health.sql']
+const migrations = MIGRATIONS.map((f) => readFileSync(fileURLToPath(new URL(`../migrations/${f}`, import.meta.url)), 'utf8'))
 
 // Roles and the auth schema are provided by Supabase; stub them here.
 const preamble = `
@@ -25,7 +23,7 @@ let db: PGlite
 beforeEach(async () => {
   db = new PGlite()
   await db.exec(preamble)
-  await db.exec(migration)
+  for (const m of migrations) await db.exec(m)
 })
 
 async function insertCar(vin: string | null, fuzzyKey = '2020|porsche|911|20', status = 'new') {
@@ -76,6 +74,13 @@ describe('schema', () => {
 
   it('rejects a bad cars.status', async () => {
     await expect(insertCar(null, 'k', 'bogus')).rejects.toThrow()
+  })
+
+  it('source_health accepts facebook, craigslist and specscan, and rejects anything else', async () => {
+    for (const source of ['facebook', 'craigslist', 'specscan']) {
+      await db.query('insert into source_health (source) values ($1)', [source])
+    }
+    await expect(db.query(`insert into source_health (source) values ('bogus')`)).rejects.toThrow()
   })
 
   it('enables RLS on all seven tables', async () => {

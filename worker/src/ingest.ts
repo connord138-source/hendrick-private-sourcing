@@ -124,6 +124,8 @@ async function ingestOne(store: Store, l: RawListing, s: Settings, now: string, 
 
   const carId = car ? car.id : (await store.insertCar(newCar(p, now))).id
   const priorPrice = existingPost?.price ?? null
+  const postDropped = priorPrice !== null && p.price !== null && isPriceDrop(priorPrice, p.price)
+  const askingBefore = car && postDropped ? await askingPrice(store, car.id) : null
   const postId = await upsertPost(store, l, p, carId, existingPost, now)
   if (!existingPost || priorPrice !== p.price) {
     await store.addPriceHistory({ post_id: postId, price: p.price, seen_at: now })
@@ -135,7 +137,11 @@ async function ingestOne(store: Store, l: RawListing, s: Settings, now: string, 
 
   let event: CarEvent | null = null
   if (isRelist(car.last_seen_at, now, s.relistDays)) event = 'relist'
-  else if (priorPrice !== null && p.price !== null && isPriceDrop(priorPrice, p.price)) event = 'price_drop'
+  else if (postDropped) {
+    // Only a drop that lowers the car's asking price (its cheapest post) is an event.
+    const askingAfter = await askingPrice(store, car.id)
+    if (askingBefore !== null && askingAfter !== null && askingAfter < askingBefore) event = 'price_drop'
+  }
 
   const patch: Partial<NewCar> = { last_seen_at: now }
   const mileage = car.mileage ?? p.mileage
