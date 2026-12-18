@@ -123,3 +123,33 @@ These are the first time the Worker talks to the real Supabase. In particular, t
 
 - Changed a value in `wrangler.toml`: run `npx wrangler deploy` again.
 - Changed a secret: run `npx wrangler secret put <NAME>` again. It takes effect without a redeploy.
+
+## Web page
+
+The page is a static site on Cloudflare Pages. It talks only to the Worker, using your Supabase sign-in. Do these after the Worker is deployed and you have `WORKER_URL`.
+
+1. Push the repo to GitHub if it is not there yet.
+2. In the Cloudflare dashboard open **Workers & Pages → Create → Pages → Connect to Git**. Pick the `hendrick-private-sourcing` repository and the branch you deploy from.
+3. Set up the build:
+   - **Framework preset:** None
+   - **Build command:** `npm run build -w web`
+   - **Build output directory:** `web/dist`
+   - **Root directory:** leave empty (the repo root)
+4. Under **Environment variables (advanced)**, add these three for **Production** (and for **Preview** too if you want preview builds to work):
+   - `VITE_API_URL` = `WORKER_URL`, no trailing slash
+   - `VITE_SUPABASE_URL` = `SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY` = `SUPABASE_ANON_KEY` (the anon / publishable key, never the service_role key)
+5. If the build log complains about the Node version, add one more variable, `NODE_VERSION` = `20`, and retry the deployment.
+6. Click **Save and Deploy**. When it finishes, copy the address it shows (`https://<project>.pages.dev`) → `PAGE_URL`.
+7. Open `worker/wrangler.toml` and set `PAGE_URL` under `[vars]` to that address, no trailing slash. Then deploy the Worker again so it accepts calls from the page and puts the right link in push alerts:
+
+   ```powershell
+   cd worker
+   npx wrangler deploy
+   cd ..
+   ```
+
+8. Open `PAGE_URL` on your phone and sign in with the email and password from step 6 of the Supabase section. The Deals tab should load (it may be empty). If it says it can't reach the server, check that `VITE_API_URL` and the Worker's `PAGE_URL` match the real addresses, then redeploy the one you changed.
+9. Changing an environment variable on Pages takes effect only after a new deployment: **Deployments → … → Retry deployment**.
+
+To try the page on your PC (optional): copy `web/.env.example` to `web/.env.local`, fill in the three values, and run `npm run dev -w web`. The Worker only answers pages served from `PAGE_URL`, so this works only while the Worker's `PAGE_URL` is `http://localhost:5173`. Set it back to the Pages address and redeploy the Worker when you are done.

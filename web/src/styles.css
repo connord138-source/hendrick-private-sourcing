@@ -1,0 +1,209 @@
+/* Hendrick brand: blue #00558C, Montserrat, black and white. One stylesheet, mobile first. */
+:root {
+  --blue: #00558c;
+  --blue-deep: #003f69;
+  --tint: #e8f1f7;
+  --black: #000;
+  --white: #fff;
+  --line: #d5dce2;
+  --mute: #56616b;
+  --font: 'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --pad: 16px;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--black);
+  background: var(--white);
+}
+h1, h2 { margin: 0; line-height: 1.2; }
+a { color: var(--blue); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------- header ---------- */
+.top { position: sticky; top: 0; z-index: 10; background: var(--white); border-bottom: 1px solid var(--line); }
+.top-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--black); color: var(--white);
+  padding: 10px var(--pad); padding-top: max(10px, env(safe-area-inset-top));
+}
+.wordmark { color: inherit; text-decoration: none; font-weight: 500; font-size: 14px; letter-spacing: 0.01em; }
+.wordmark span { font-weight: 800; margin-right: 0.3em; }
+.wordmark-dark { color: var(--black); margin: 0 0 24px; }
+.signout {
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--white);
+  background: none; border: 1px solid #ffffff66; border-radius: 3px; padding: 6px 10px; cursor: pointer;
+}
+.signout:hover { border-color: var(--white); }
+
+.tabs {
+  display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
+  padding: 0 calc(var(--pad) - 10px);
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tabs a {
+  flex: none; padding: 12px 10px 10px; font-weight: 600; font-size: 14px; white-space: nowrap;
+  color: var(--mute); text-decoration: none; border-bottom: 3px solid transparent;
+}
+.tabs a:hover { color: var(--black); }
+.tabs a[aria-current='page'] { color: var(--blue); border-bottom-color: var(--blue); }
+
+.main { max-width: 1180px; margin: 0 auto; padding: var(--pad); padding-bottom: 48px; }
+.tab > p:first-child { margin-top: 0; }
+.back { font-weight: 600; font-size: 14px; }
+
+/* ---------- states ---------- */
+.state { padding: 40px 8px; text-align: center; color: var(--mute); max-width: 46ch; margin: 0 auto; }
+.state p { margin: 0 0 8px; }
+.state-title { color: var(--black); font-weight: 700; font-size: 17px; }
+.state-error { color: var(--black); }
+
+/* ---------- buttons, fields ---------- */
+.btn {
+  font: inherit; font-weight: 600; font-size: 14px;
+  min-height: 40px; padding: 8px 14px; border-radius: 3px; cursor: pointer;
+  background: var(--white); color: var(--black); border: 1px solid var(--black);
+}
+.btn:hover:not(:disabled) { background: var(--black); color: var(--white); }
+.btn-primary { background: var(--blue); border-color: var(--blue); color: var(--white); }
+.btn-primary:hover:not(:disabled) { background: var(--blue-deep); border-color: var(--blue-deep); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+
+input, select {
+  font: inherit; font-size: 16px; /* 16px stops iOS zooming in */
+  min-height: 40px; padding: 8px 10px; width: 100%;
+  border: 1px solid #9aa6b0; border-radius: 3px; background: var(--white); color: var(--black);
+}
+input:focus, select:focus { border-color: var(--blue); outline: 2px solid var(--blue); outline-offset: -1px; }
+label { font-weight: 600; font-size: 13px; }
+.field { display: grid; gap: 4px; }
+.hint { margin: 0; font-size: 12px; color: var(--mute); }
+.note { margin: 0; font-size: 13px; font-weight: 600; color: var(--blue); }
+.note-error { color: #a40000; }
+.tab > .note { margin-bottom: 12px; }
+
+.search { display: grid; gap: 4px; margin-bottom: 16px; max-width: 420px; }
+
+/* ---------- car cards ---------- */
+.cars { display: grid; gap: 16px; }
+.car { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--white); }
+.car-photo {
+  aspect-ratio: 16 / 10; background: #eef1f3; display: grid; place-items: center;
+  color: var(--mute); font-size: 13px; font-weight: 500;
+}
+.car-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.car-body { padding: 14px var(--pad) 16px; display: grid; gap: 14px; }
+.car-head { display: grid; gap: 8px; }
+.car-head h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+
+.badges { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.badges:empty { display: none; }
+.badge {
+  font-size: 12px; font-weight: 600; line-height: 1; padding: 5px 8px; border-radius: 2px;
+  border: 1px solid var(--black); color: var(--black); background: var(--white);
+}
+.badge-new { background: var(--black); color: var(--white); }
+.badge-relist { border-color: var(--blue); color: var(--blue); }
+.badge-price-drop { background: var(--blue); border-color: var(--blue); color: var(--white); }
+.badge-title-not-stated, .badge-distance-unknown { border-style: dashed; }
+.badge-paused { margin-left: 8px; background: var(--black); color: var(--white); vertical-align: middle; }
+
+/* The signature: asking against max buy, side by side, with the gap spelled out. */
+.spread { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--black); border-radius: 3px; }
+.spread-figure { padding: 10px 12px; display: grid; gap: 2px; }
+.spread-max { border-left: 1px solid var(--black); color: var(--blue); }
+.spread-label { font-size: 12px; font-weight: 600; }
+.spread-value { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.spread-gap {
+  grid-column: 1 / -1; margin: 0; padding: 7px 12px;
+  font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.spread-gap.is-under { background: var(--blue); color: var(--white); }
+.spread-gap.is-over { border-top: 1px solid var(--black); }
+
+.facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+.facts div { min-width: 0; }
+.facts dt { font-size: 12px; color: var(--mute); font-weight: 500; }
+.facts dd { margin: 0; font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+.conf { display: block; font-size: 12px; font-weight: 500; color: var(--mute); }
+.conf-high { color: var(--blue); font-weight: 600; }
+
+.links { margin: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.links a { font-weight: 600; font-size: 14px; text-underline-offset: 3px; }
+
+.outcome {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; align-items: end;
+  padding-top: 12px; border-top: 1px solid var(--line);
+}
+.outcome label { grid-column: 1 / -1; margin-top: 4px; }
+.outcome select, .outcome input { grid-column: 1 / -1; }
+.outcome .btn { grid-column: 1 / 2; }
+.outcome .note { grid-column: 2 / 3; align-self: center; }
+
+/* Get the VIN */
+.car-vin .car-body { gap: 10px; }
+.vin-price { margin: 0; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.vin-form { display: grid; gap: 10px; }
+.vin-form input[id^='vin-'] { text-transform: uppercase; letter-spacing: 0.04em; }
+
+/* ---------- settings ---------- */
+.settings { display: grid; gap: 20px; max-width: 720px; }
+.settings fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 0; padding: 14px var(--pad) 16px; display: grid; gap: 14px; }
+.settings legend { font-weight: 700; font-size: 16px; padding: 0 6px; margin-left: -6px; }
+.input-unit { display: flex; align-items: center; gap: 8px; }
+.input-unit input { max-width: 180px; font-variant-numeric: tabular-nums; }
+.input-unit span { font-weight: 600; color: var(--mute); font-size: 14px; }
+.makes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; min-height: 36px; }
+.check input { width: 20px; min-height: 20px; height: 20px; accent-color: var(--blue); }
+.form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+/* ---------- health ---------- */
+.health { display: grid; gap: 12px; }
+.source { border: 1px solid var(--line); border-radius: 4px; padding: 14px var(--pad); display: grid; gap: 12px; }
+.source.is-paused { border-color: var(--black); border-width: 2px; }
+.source h2 { font-size: 17px; font-weight: 700; }
+.source .btn { justify-self: start; }
+.counts { margin: 20px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 4px; }
+.counts div { padding: 12px; }
+.counts div + div { border-left: 1px solid var(--line); }
+.counts dt { font-size: 12px; color: var(--mute); font-weight: 500; }
+.counts dd { margin: 0; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* ---------- sign in ---------- */
+.signin { min-height: 100vh; display: grid; place-items: center; padding: var(--pad); border-top: 6px solid var(--blue); }
+.signin form { width: 100%; max-width: 360px; display: grid; gap: 14px; }
+.signin h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+
+/* ---------- wider screens: denser rows ---------- */
+@media (min-width: 760px) {
+  :root { --pad: 24px; }
+  .car { display: grid; grid-template-columns: 260px 1fr; }
+  .car-vin { display: block; }
+  .car-photo { aspect-ratio: auto; height: 100%; min-height: 200px; }
+  .car-body {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-areas: 'head head' 'spread facts' 'links links' 'outcome outcome';
+    column-gap: 24px;
+  }
+  .car-head { grid-area: head; grid-template-columns: 1fr auto; align-items: start; }
+  .spread { grid-area: spread; align-self: start; }
+  .facts { grid-area: facts; align-self: start; }
+  .links { grid-area: links; }
+  .outcome { grid-area: outcome; grid-template-columns: 200px 160px 160px auto 1fr; }
+  .outcome label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .outcome select, .outcome input, .outcome .btn, .outcome .note { grid-column: auto; }
+  .vin-form { grid-template-columns: minmax(0, 260px) minmax(0, 160px) auto; align-items: end; }
+  .vin-form .note { grid-column: 1 / -1; }
+  .health { grid-template-columns: repeat(3, 1fr); }
+  .makes { grid-template-columns: repeat(4, 1fr); }
+}
+@media (min-width: 1100px) {
+  .cars:has(.car-vin) { grid-template-columns: 1fr 1fr; }
+}

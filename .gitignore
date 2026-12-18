@@ -6,3 +6,4 @@ dist/
 .wrangler/
 coverage/
 scraper/test/fixtures/live/
+!.env.example
