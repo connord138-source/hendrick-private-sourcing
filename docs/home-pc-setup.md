@@ -127,9 +127,9 @@ Wait for the developer's tuned update, then update the PC (see "Updating later")
     - The page (your Cloudflare Pages address) shows listings on the **All seen** tab.
     - The page's **Health** tab shows a recent **Last OK** time for Facebook and Craigslist.
 
-16. Check the distance. Open one of the saved search pages from the `--save-fixtures` run, or watch the scraper's own Facebook window on a search during a run. Confirm that listings from far away (Charlotte, Richmond, Atlanta) appear, not only local cars. If only local cars show, tell the developer.
-
     If a source shows a problem instead, see "When a push says Facebook needs you" and "Logs" below.
+
+16. Check the distance. Open one of the saved search pages from the `--save-fixtures` run, or watch the scraper's own Facebook window on a search during a run. Confirm that listings from far away (Charlotte, Richmond, Atlanta) appear, not only local cars. If only local cars show, tell the developer.
 
 ## Keep the PC awake
 
@@ -141,6 +141,12 @@ Wait for the developer's tuned update, then update the PC (see "Updating later")
     ```
 
     No output means it worked. The screen may still turn off; that is fine. Stay signed in to Windows (do not sign out).
+
+    Windows must also sign in by itself after a restart (a Windows update or a power cut). The scraper starts only once you are signed in, so without this it stays off until someone signs in at the PC. Use one of these:
+    - **netplwiz:** press Windows+R, type `netplwiz` and press Enter. Untick **Users must enter a user name and password to use this computer**, click **OK**, and enter your Windows password twice. If that box is missing, first turn off **Settings → Accounts → Sign-in options → For improved security, only allow Windows Hello sign-in for Microsoft accounts on this device**, then open `netplwiz` again.
+    - **Autologon (Microsoft Sysinternals):** download it from https://learn.microsoft.com/sysinternals/downloads/autologon, run `Autologon64.exe`, enter your password and click **Enable**. It stores the password encrypted.
+
+    Restart the PC once to check: it should reach the desktop without a password and the scraper's windows should open.
 
 ## Start automatically at sign-in
 
@@ -207,6 +213,16 @@ Facebook sometimes shows a security check or signs the account out. The scraper 
 
 Facebook stays paused until you press Resume. Craigslist keeps running meanwhile.
 
+## When a push says a source has not reported in
+
+If Facebook or Craigslist has not finished a good run for 3 hours, you get one push like `Craigslist has not reported in 4 hours. Check the home PC.` (Facebook is only checked between 10 am and 11 pm, because it does not run at night.)
+
+1. Check the PC is on and signed in to Windows, and that the scraper's console window is open. If not, sign in (or run `Start-ScheduledTask -TaskName "Hendrick Sourcing Scraper"`).
+2. Open the page's **Health** tab. If the source shows `no_results`, its searches came back with no listings at all, which usually means the site changed its pages. If it shows `craigslist_blocked`, Craigslist is blocking the PC; the scraper waits 2 hours and then longer between tries (up to 12 hours) until it clears.
+3. Otherwise look at the newest log (see "Logs") and send the last lines to the developer.
+
+You get one push per quiet spell. The next good run clears it.
+
 ## Updating later
 
 ```powershell
@@ -242,4 +258,4 @@ Do this after the first real run and the scheduled task are working.
 - The Facebook and Craigslist readers were built against sample pages. They need one tuning pass after you send the saved pages (steps 12 and 13). Until then they may miss listings or fields.
 - The Facebook distance setting (`radius` in the search address) is unconfirmed until the far-listings check after the first `--once` run.
 - Facebook pausing on a security check is expected from time to time. It needs you (see above).
-- Craigslist can block the PC's internet address for a while if it sees too many requests. The Health tab shows it; it usually clears on its own. Do not retry in a loop.
+- Craigslist can block the PC's internet address for a while if it sees too many requests. The Health tab shows it; it usually clears on its own. The scraper waits 2 hours after a block, doubling up to 12 hours while it lasts. Do not retry in a loop.

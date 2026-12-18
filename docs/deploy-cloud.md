@@ -7,7 +7,7 @@ Run these once, in order, on your PC. The commands are for PowerShell; run them 
 1. Go to https://supabase.com, sign in, and click **New project**. Pick a name (for example `hendrick-sourcing`), a strong database password and the region closest to you (US East). Wait until the project shows as ready.
 2. Open **SQL Editor**, then **New query**. Paste the whole of `supabase/migrations/001_init.sql` and click **Run**. It should finish with "Success. No rows returned".
 3. Open a new query, paste the whole of `supabase/migrations/002_specscan_health.sql` and click **Run**.
-4. Open a new query, paste the whole of `supabase/migrations/003_lock_tables.sql` and click **Run**. This locks every table so that only the Worker can read or write it.
+4. Open a new query, paste the whole of `supabase/migrations/003_lock_tables.sql` and click **Run**. This locks every table so that only the Worker can read or write it. Then do the same with `supabase/migrations/004_stale_alert.sql` (it lets the Worker warn you when the home PC goes quiet).
 5. Open **Table Editor** and check that these tables exist: `cars`, `posts`, `price_history`, `valuations`, `outcomes`, `settings`, `source_health`. The `settings` table has one row.
 6. Open **Authentication → Users → Add user → Create new user**. Enter your work email and a password, and tick **Auto Confirm User**. This is the login for the page.
 7. Required: open **Authentication → Sign In / Providers** and turn off **Allow new users to sign up**, then save. Do not skip this step. The anon key is public inside the page, so with sign-ups on anyone could create an account.
@@ -58,14 +58,17 @@ Run these once, in order, on your PC. The commands are for PowerShell; run them 
     npx wrangler secret put INGEST_KEY
     npx wrangler secret put PUSHOVER_TOKEN
     npx wrangler secret put PUSHOVER_USER
+    npx wrangler secret put ALLOWED_EMAILS
     ```
+
+    For `ALLOWED_EMAILS`, paste the email from step 6 (see step 16).
 
     The first one may ask to create the Worker `hendrick-sourcing`. Answer yes.
 15. Open `worker/wrangler.toml` and replace the placeholders under `[vars]`:
     - `SUPABASE_URL`: the Project URL from step 8, no trailing slash
     - `SPECSCAN_URL`: SpecScan's backend base URL, no trailing slash
     - `PAGE_URL`: the page's address on Cloudflare Pages, no trailing slash. If the page is not deployed yet, use the address it will have (`https://<project>.pages.dev`) and deploy again once it is live.
-16. Still in `[vars]`, set `ALLOWED_EMAILS` to the email from step 6. To add someone later, separate emails with commas: `"you@hendrickauto.com,other@hendrickauto.com"`.
+16. `ALLOWED_EMAILS` is a secret (step 14), not a `[vars]` value, so the emails are not in the repo. To add someone later, run `npx wrangler secret put ALLOWED_EMAILS` again and paste every allowed email, separated by commas, no quotes: `you@hendrickauto.com,other@hendrickauto.com`.
 17. Deploy:
 
     ```powershell
@@ -73,6 +76,8 @@ Run these once, in order, on your PC. The commands are for PowerShell; run them 
     ```
 
     Copy the Worker address it prints (`https://hendrick-sourcing.<your-subdomain>.workers.dev`) → `WORKER_URL`.
+
+    The Worker then runs on two schedules: every five minutes (value cars, send deal pushes, warn if Facebook or Craigslist has gone quiet) and once a day at 12:00 UTC (the review digest, plus one more valuation try for cars that failed). Cloudflare schedules run on UTC, so the digest arrives at 7 am Eastern in winter and 8 am in summer.
 
 ## Smoke checks
 
@@ -123,6 +128,7 @@ These are the first time the Worker talks to the real Supabase. In particular, t
 
 - Changed a value in `wrangler.toml`: run `npx wrangler deploy` again.
 - Changed a secret: run `npx wrangler secret put <NAME>` again. It takes effect without a redeploy.
+- An update adds a new file in `supabase/migrations/`: run it in the SQL Editor (as in steps 2–4) before deploying the Worker.
 
 ## Web page
 

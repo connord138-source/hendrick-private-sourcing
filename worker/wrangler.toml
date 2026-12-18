@@ -9,14 +9,12 @@ SPECSCAN_URL = "https://<fill in>"
 PAGE_URL = "https://<fill in>"
 # Supabase project URL, no trailing slash: "https://<project ref>.supabase.co"
 SUPABASE_URL = "https://<fill in>"
-# Emails allowed to use the page, comma-separated: "connor@example.com,other@example.com"
-ALLOWED_EMAILS = "<fill in>"
 
 # Secrets are never put here. Set them with `npx wrangler secret put <NAME>`:
-# SUPABASE_SERVICE_KEY, SUPABASE_ANON_KEY, SPECSCAN_PARTNER_KEY, INGEST_KEY, PUSHOVER_TOKEN, PUSHOVER_USER.
-# See docs/deploy-cloud.md.
+# SUPABASE_SERVICE_KEY, SUPABASE_ANON_KEY, SPECSCAN_PARTNER_KEY, INGEST_KEY, PUSHOVER_TOKEN, PUSHOVER_USER,
+# ALLOWED_EMAILS (emails allowed to use the page, comma-separated). See docs/deploy-cloud.md.
 
 [triggers]
-# Every 5 min: value pending cars and send unsent pushes (run side by side).
-# 12:00 UTC = 7 am Eastern (standard time): daily review digest.
+# Every 5 min: value pending cars, send unsent pushes, check the scraper still reports (side by side).
+# 12:00 UTC = 7 am Eastern in winter, 8 am in summer: daily review digest and the daily retry of error cars.
 crons = ["*/5 * * * *", "0 12 * * *"]
