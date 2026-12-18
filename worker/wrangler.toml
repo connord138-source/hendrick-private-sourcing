@@ -1,0 +1,9 @@
+name = "hendrick-sourcing"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Fill in SpecScan's backend base URL, no trailing slash: "https://<fill in>"
+SPECSCAN_URL = "https://<fill in>"
+
+# Secrets are never put here. Set them with `npx wrangler secret put <NAME>`.
