@@ -47,7 +47,7 @@ describe('valueCar', () => {
   })
 
   it('maps withheld with a real value to low (daily review)', async () => {
-    const r = await valueCar(VIN, 1, env, mock(reply(okBody({ confidence: 'high', withheld: ['rule_not_set'] }))))
+    const r = await valueCar(VIN, 1, env, mock(reply(okBody({ confidence: 'high', withheld: ['too_few_listings'] }))))
     expect(r).toMatchObject({ kind: 'ok', confidence: 'low', marketValue: 98000 })
   })
 
