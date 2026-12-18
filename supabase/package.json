@@ -1,0 +1,16 @@
+{
+  "name": "@sourcing/supabase",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sourcing/shared": "*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.2.0",
+    "vitest": "^2.1.0"
+  }
+}

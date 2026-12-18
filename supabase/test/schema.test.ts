@@ -1,0 +1,90 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { PGlite } from '@electric-sql/pglite'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS } from '@sourcing/shared'
+
+const migration = readFileSync(
+  fileURLToPath(new URL('../migrations/001_init.sql', import.meta.url)),
+  'utf8',
+)
+
+// Roles and the auth schema are provided by Supabase; stub them here.
+const preamble = `
+  create role anon nologin;
+  create role authenticated nologin;
+  create role service_role nologin bypassrls;
+  create schema auth;
+  create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+`
+
+const TABLES = ['cars', 'posts', 'price_history', 'valuations', 'outcomes', 'settings', 'source_health']
+
+let db: PGlite
+
+beforeEach(async () => {
+  db = new PGlite()
+  await db.exec(preamble)
+  await db.exec(migration)
+})
+
+async function insertCar(vin: string | null, fuzzyKey = '2020|porsche|911|20', status = 'new') {
+  const r = await db.query<{ id: string }>(
+    `insert into cars (vin, fuzzy_key, make, status) values ($1, $2, 'Porsche', $3) returning id`,
+    [vin, fuzzyKey, status],
+  )
+  return r.rows[0].id
+}
+
+async function insertPost(carId: string, source: string, sourceId: string) {
+  await db.query(
+    `insert into posts (car_id, source, source_id, url) values ($1, $2, $3, 'http://x')`,
+    [carId, source, sourceId],
+  )
+}
+
+describe('schema', () => {
+  it('rejects two posts with the same (source, source_id)', async () => {
+    const car = await insertCar(null)
+    await insertPost(car, 'facebook', 'abc')
+    await expect(insertPost(car, 'facebook', 'abc')).rejects.toThrow()
+    await insertPost(car, 'craigslist', 'abc')
+  })
+
+  it('seeds settings row 1 with localMiles = 250', async () => {
+    const r = await db.query<{ data: { localMiles: number } }>('select data from settings where id = 1')
+    expect(r.rows).toHaveLength(1)
+    expect(r.rows[0].data.localMiles).toBe(250)
+  })
+
+  it('seeds settings equal to DEFAULT_SETTINGS', async () => {
+    const r = await db.query<{ data: unknown }>('select data from settings where id = 1')
+    expect(r.rows[0].data).toEqual(DEFAULT_SETTINGS)
+  })
+
+  it('rejects two cars with the same non-null VIN', async () => {
+    await insertCar('WP0AB2A99LS123456', 'a')
+    await expect(insertCar('WP0AB2A99LS123456', 'b')).rejects.toThrow()
+  })
+
+  it('allows two cars with null VINs and the same fuzzy_key', async () => {
+    await insertCar(null, '2020|porsche|911|20')
+    await insertCar(null, '2020|porsche|911|20')
+    const r = await db.query<{ n: number }>('select count(*)::int as n from cars')
+    expect(r.rows[0].n).toBe(2)
+  })
+
+  it('rejects a bad cars.status', async () => {
+    await expect(insertCar(null, 'k', 'bogus')).rejects.toThrow()
+  })
+
+  it('enables RLS on all seven tables', async () => {
+    const r = await db.query<{ relname: string; relrowsecurity: boolean }>(
+      `select relname, relrowsecurity from pg_class
+       where relnamespace = 'public'::regnamespace and relname = any($1)`,
+      [TABLES],
+    )
+    expect(r.rows.map((x) => x.relname).sort()).toEqual([...TABLES].sort())
+    expect(r.rows.every((x) => x.relrowsecurity)).toBe(true)
+  })
+})
