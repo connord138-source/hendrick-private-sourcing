@@ -234,11 +234,22 @@ describe('seen-store', () => {
     })
   })
 
-  it('a later answer replaces the earlier one', () => {
+  it('a later answer replaces an earlier rejection', () => {
     const s = createSeenStore(path.join(tempDir(), 'seen.json'), () => NOW)
-    s.record([entry('a')])
     s.record([entry('a', 'rejected')])
-    expect(s.get('facebook', 'a')).toBe('rejected')
+    s.record([entry('a')])
+    expect(s.get('facebook', 'a')).toBe('accepted')
+  })
+
+  it('F2: accepted is never downgraded to rejected; the entry is refreshed instead', () => {
+    const file = path.join(tempDir(), 'seen.json')
+    let now = new Date(NOW.getTime() - 86_400_000)
+    const s = createSeenStore(file, () => now)
+    s.record([entry('a')])
+    now = NOW
+    s.record([entry('a', 'rejected')])
+    expect(s.get('facebook', 'a')).toBe('accepted')
+    expect(JSON.parse(readFileSync(file, 'utf8')).facebook.a).toEqual({ at: NOW.toISOString(), status: 'accepted' })
   })
 
   it('old entries that are a bare date read as accepted; junk entries are dropped', () => {

@@ -22,6 +22,12 @@ export interface SourceContext {
   seen: (sourceId: string) => 'accepted' | 'rejected' | null
   /** page.goto + wait for load. Always load pages through this: the runner hooks it to save fixtures. */
   visit: (url: string) => Promise<void>
+  /**
+   * Call once per search with the number of result cards it showed. A run with no listings whose
+   * every search showed zero cards is reported as no_results (a broken reader or a blank page),
+   * not as ok.
+   */
+  reportCards: (n: number) => void
   /** Random human-like wait between minMs and maxMs. */
   pause: (minMs: number, maxMs: number) => Promise<void>
   log: (msg: string) => void

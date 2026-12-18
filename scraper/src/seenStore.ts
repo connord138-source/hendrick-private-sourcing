@@ -15,7 +15,11 @@ type Data = Partial<Record<SourceName, Record<string, Entry>>>
 export interface SeenStore {
   /** The Worker's answer for this listing, or null when it never answered. */
   get(source: SourceName, sourceId: string): SeenStatus | null
-  /** Record the Worker's answers. Never call this for queued listings. */
+  /**
+   * Record the Worker's answers. Never call this for queued listings. An accepted listing stays
+   * accepted (only its date is refreshed): a later rejection of its card-level re-send must not
+   * stop it being sent again.
+   */
   record(entries: SeenEntry[]): void
 }
 
@@ -48,7 +52,11 @@ export function createSeenStore(file: string, now: () => Date = () => new Date()
     record(entries) {
       if (entries.length === 0) return
       const at = now().toISOString()
-      for (const e of entries) (data[e.source] ??= {})[e.sourceId] = { at, status: e.status }
+      for (const e of entries) {
+        const ids = (data[e.source] ??= {})
+        const status = ids[e.sourceId]?.status === 'accepted' ? 'accepted' : e.status
+        ids[e.sourceId] = { at, status }
+      }
       writeJson(file, data)
     },
   }

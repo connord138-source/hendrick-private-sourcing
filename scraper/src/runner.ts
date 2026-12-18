@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_SETTINGS, type RawListing, type Settings } from '@sourcing/shared'
 import type { Log } from './log'
-import { mayRunNow, nextRunDelayMs } from './schedule'
+import { blockedBackoffMs, mayRunNow, nextRunDelayMs } from './schedule'
 import type { SeenStore } from './seenStore'
 import { LoginStateError, type Page, type Source, type SourceContext, type SourceName } from './sources'
 import type { WorkerApi } from './workerApi'
@@ -30,9 +30,19 @@ async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-/** What the runner remembers between runs, for when the Worker cannot be reached. */
-export type RunState = { settings: Settings | null; paused: Partial<Record<SourceName, boolean>> }
-export const createRunState = (): RunState => ({ settings: null, paused: {} })
+/** The error Craigslist's source throws when Craigslist blocks the PC. */
+export const CRAIGSLIST_BLOCKED = 'craigslist_blocked'
+
+/**
+ * What the runner remembers between runs: the last good settings and paused flags (for when the
+ * Worker cannot be reached), and each source's count of consecutive blocked runs.
+ */
+export type RunState = {
+  settings: Settings | null
+  paused: Partial<Record<SourceName, boolean>>
+  blocks: Partial<Record<SourceName, number>>
+}
+export const createRunState = (): RunState => ({ settings: null, paused: {}, blocks: {} })
 
 export type RunDeps = {
   api: WorkerApi
@@ -53,12 +63,16 @@ async function loadSettings(deps: RunDeps): Promise<Settings> {
   return deps.state.settings ?? DEFAULT_SETTINGS
 }
 
-function context(source: Source, page: Page, settings: Settings, deps: RunDeps, onVisit?: () => Promise<void>): SourceContext {
+function context(
+  source: Source, page: Page, settings: Settings, deps: RunDeps, onVisit?: () => Promise<void>,
+  reportCards: (n: number) => void = () => {},
+): SourceContext {
   const log = (msg: string) => deps.log(`${source.name}: ${msg}`)
   return {
     page,
     settings,
     seen: (sourceId) => deps.seen.get(source.name, sourceId),
+    reportCards,
     async visit(url) {
       await page.goto(url, { waitUntil: 'load' })
       await onVisit?.()
@@ -73,8 +87,9 @@ const errorText = (e: unknown) => ((e instanceof Error ? e.message : String(e)) 
 /**
  * One run of one source: skip it if paused on the page; check the login; collect; post; report health.
  * Never throws for a source's failure. Never reports ok for a paused source (that would clear its error).
+ * Returns the error reported, or null (ok, or skipped).
  */
-export async function runSourceOnce(source: Source, deps: RunDeps): Promise<void> {
+export async function runSourceOnce(source: Source, deps: RunDeps): Promise<string | null> {
   const name = source.name
   const log = (msg: string) => deps.log(`${name}: ${msg}`)
 
@@ -83,12 +98,18 @@ export async function runSourceOnce(source: Source, deps: RunDeps): Promise<void
   else log('Worker unreachable for health; using the last-known state')
   if (deps.state.paused[name]) {
     log('paused on the page; skipping this run')
-    return
+    return null
   }
 
+  let searches = 0
+  let cards = 0
+  const reportCards = (n: number) => {
+    searches++
+    cards += n
+  }
   try {
     const settings = await loadSettings(deps)
-    const ctx = context(source, await deps.page(name), settings, deps)
+    const ctx = context(source, await deps.page(name), settings, deps, undefined, reportCards)
     if (source.checkLoggedIn) {
       const state = await source.checkLoggedIn(ctx)
       if (state !== 'ok') throw new LoginStateError(state)
@@ -96,18 +117,34 @@ export async function runSourceOnce(source: Source, deps: RunDeps): Promise<void
     const listings = await withTimeout(source.collect(ctx), COLLECT_TIMEOUT_MS)
     log(`collected ${listings.length} listings`)
     await deps.ingest.postListings(listings)
+    if (listings.length === 0 && searches > 0 && cards === 0) {
+      // Every search came back empty: a changed page or a broken reader, not a quiet market.
+      log(`no result cards on any of ${searches} searches`)
+      await deps.api.reportHealth(name, { ok: false, error: 'no_results' })
+      return 'no_results'
+    }
+    deps.state.blocks[name] = 0
     await deps.api.reportHealth(name, { ok: true })
+    return null
   } catch (e) {
     if (e instanceof LoginStateError) {
       log(`needs you: ${e.state}; skipping this run`)
       deps.state.paused[name] = true // the Worker pauses it too; stay off it if the Worker is down
       await deps.api.reportHealth(name, { ok: false, error: e.state })
-      return
+      return e.state
     }
     const error = errorText(e)
+    if (error === CRAIGSLIST_BLOCKED) deps.state.blocks[name] = (deps.state.blocks[name] ?? 0) + 1
     log(`run failed: ${error}`)
     await deps.api.reportHealth(name, { ok: false, error })
+    return error
   }
+}
+
+/** Wait before the next run: backing off after a Craigslist block, else the source's normal schedule. */
+export function runDelayMs(source: SourceName, lastError: string | null, state: RunState, now: Date, rand: () => number): number {
+  if (lastError === CRAIGSLIST_BLOCKED) return blockedBackoffMs(state.blocks[source] ?? 1)
+  return nextRunDelayMs(source, now, rand)
 }
 
 /**
@@ -143,9 +180,9 @@ export async function saveFixturesOnce(source: Source, deps: RunDeps, dir: strin
 /** Run a source forever on its schedule, until `signal` aborts. */
 export async function runLoop(source: Source, deps: RunDeps, now: () => Date, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
-    if (mayRunNow(source.name, now())) await runSourceOnce(source, deps)
+    const error = mayRunNow(source.name, now()) ? await runSourceOnce(source, deps) : null
     if (signal.aborted) return
-    const delay = nextRunDelayMs(source.name, now(), deps.rand)
+    const delay = runDelayMs(source.name, error, deps.state, now(), deps.rand)
     deps.log(`${source.name}: next run at ${new Date(now().getTime() + delay).toISOString()}`)
     await abortableSleep(delay, signal)
   }

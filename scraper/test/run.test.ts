@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type RawListing, type Settings } from '@sourcing/shared'
-import { nextRunDelayMs } from '../src/schedule'
-import { COLLECT_TIMEOUT_MS, createRunState, runSourceOnce, saveFixturesOnce, type RunDeps } from '../src/runner'
+import { blockedBackoffMs, nextRunDelayMs } from '../src/schedule'
+import { COLLECT_TIMEOUT_MS, createRunState, runDelayMs, runSourceOnce, saveFixturesOnce, type RunDeps } from '../src/runner'
 import { LoginStateError, type Page, type Source, type SourceContext } from '../src/sources'
 import { createWorkerApi, type HealthReport, type WorkerApi } from '../src/workerApi'
 
@@ -62,6 +62,12 @@ describe('nextRunDelayMs', () => {
     expect(nextRunDelayMs('craigslist', night, () => 0.5)).toBe(20 * MIN)
     expect(nextRunDelayMs('craigslist', night, () => 0)).toBe(18 * MIN)
     expect(nextRunDelayMs('craigslist', night, () => 0.999999)).toBeLessThanOrEqual(22 * MIN)
+  })
+})
+
+describe('blockedBackoffMs (F7)', () => {
+  it('2 h after one block, doubling per consecutive block, capped at 12 h', () => {
+    expect([1, 2, 3, 4, 5, 10].map((n) => blockedBackoffMs(n) / (60 * MIN))).toEqual([2, 4, 8, 12, 12, 12])
   })
 })
 
@@ -240,6 +246,66 @@ describe('runSourceOnce', () => {
     await runSourceOnce(source, d)
     expect(page.goto).toHaveBeenCalledWith('https://facebook.com/marketplace/x', { waitUntil: 'load' })
     expect(waits).toEqual([5500])
+  })
+})
+
+describe('zero results (F1)', () => {
+  const reporting = (counts: number[], out: RawListing[] = []) =>
+    fakeSource({
+      collect: vi.fn(async (ctx: SourceContext) => {
+        for (const n of counts) ctx.reportCards(n)
+        return out
+      }),
+    })
+
+  it('no listings and zero cards on every search → ok:false no_results', async () => {
+    const { api, reports } = fakeApi()
+    const { d } = deps(api)
+    expect(await runSourceOnce(reporting([0, 0, 0]), d)).toBe('no_results')
+    expect(reports).toEqual([{ source: 'facebook', report: { ok: false, error: 'no_results' } }])
+  })
+
+  it('cards on any search but no new listings → still ok', async () => {
+    const { api, reports } = fakeApi()
+    const { d } = deps(api)
+    expect(await runSourceOnce(reporting([0, 3, 0]), d)).toBeNull()
+    expect(reports).toEqual([{ source: 'facebook', report: { ok: true } }])
+  })
+
+  it('a source that reports no searches at all is not judged', async () => {
+    const { api, reports } = fakeApi()
+    const { d } = deps(api)
+    await runSourceOnce(reporting([]), d)
+    expect(reports).toEqual([{ source: 'facebook', report: { ok: true } }])
+  })
+})
+
+describe('Craigslist block backoff (F7)', () => {
+  const blocked = () =>
+    fakeSource({ name: 'craigslist' as never, collect: vi.fn(async () => { throw new Error('craigslist_blocked') }) })
+
+  it('counts consecutive blocks and resets after a good run; the next delay backs off only after a block', async () => {
+    const { api } = fakeApi({ craigslist: { paused: false } } as never)
+    const { d } = deps(api)
+    const now = new Date('2026-12-18T15:00:00Z')
+    const source = blocked()
+    expect(await runSourceOnce(source, d)).toBe('craigslist_blocked')
+    expect(runDelayMs('craigslist', 'craigslist_blocked', d.state, now, () => 0.5)).toBe(120 * MIN)
+    await runSourceOnce(source, d)
+    await runSourceOnce(source, d)
+    expect(d.state.blocks.craigslist).toBe(3)
+    expect(runDelayMs('craigslist', 'craigslist_blocked', d.state, now, () => 0.5)).toBe(480 * MIN)
+
+    vi.mocked(source.collect).mockResolvedValueOnce([])
+    expect(await runSourceOnce(source, d)).toBeNull()
+    expect(d.state.blocks.craigslist).toBe(0)
+    expect(runDelayMs('craigslist', null, d.state, now, () => 0.5)).toBe(20 * MIN)
+  })
+
+  it('another error does not back off', () => {
+    const state = createRunState()
+    state.blocks.craigslist = 2
+    expect(runDelayMs('craigslist', 'timeout', state, new Date('2026-12-18T15:00:00Z'), () => 0.5)).toBe(20 * MIN)
   })
 })
 

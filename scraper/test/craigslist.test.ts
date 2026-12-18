@@ -135,9 +135,11 @@ function fakeCtx(opts: FakeOpts = {}) {
   const page = { content: async () => html, url: () => url } as unknown as Page
   const accepted = new Set(opts.seen ?? [])
   const rejected = new Set(opts.rejected ?? [])
+  const cardCounts: number[] = []
   const ctx: SourceContext = {
     page,
     settings: { ...DEFAULT_SETTINGS, ...opts.settings },
+    reportCards: (n) => void cardCounts.push(n),
     seen: (id) => (accepted.has(id) ? 'accepted' : rejected.has(id) ? 'rejected' : null),
     async visit(u) {
       visits.push(u)
@@ -150,7 +152,7 @@ function fakeCtx(opts: FakeOpts = {}) {
     pause: async (min, max) => void pauses.push([min, max]),
     log: () => {},
   }
-  return { ctx, visits, pauses }
+  return { ctx, visits, pauses, cardCounts }
 }
 
 const searches = (visits: string[]) => visits.filter((u) => u.includes('/search/cto'))
@@ -271,6 +273,16 @@ describe('craigslistSource.collect', () => {
   it('a blocked detail page throws craigslist_blocked', async () => {
     const { ctx } = fakeCtx({ byRegion: { raleigh: STATIC }, details: { '7712345601': BLOCKED } })
     await expect(craigslistSource.collect(ctx)).rejects.toThrow('craigslist_blocked')
+  })
+
+  it('F1: reports the card count of every region search to the runner', async () => {
+    const { ctx, cardCounts } = fakeCtx({ byRegion: { raleigh: STATIC } })
+    await craigslistSource.collect(ctx)
+    const counts = Object.fromEntries(Object.keys(REGIONS).map((r, i) => [r, cardCounts[i]]))
+    expect(cardCounts).toHaveLength(12)
+    expect(counts.raleigh).toBe(parseResults(STATIC, BASE).length)
+    expect(counts.raleigh).toBeGreaterThan(0)
+    expect(Object.entries(counts).filter(([r]) => r !== 'raleigh').every(([, n]) => n === 0)).toBe(true)
   })
 
   it('no search term for any make → no visits', async () => {

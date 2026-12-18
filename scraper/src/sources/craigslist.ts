@@ -92,6 +92,7 @@ export const craigslistSource: Source = {
       await load(url)
       const found = parseResults(await ctx.page.content(), ctx.page.url())
       ctx.log(`${region}: ${found.length} cards`)
+      ctx.reportCards(found.length)
       for (const c of found) {
         if (ids.has(c.sourceId)) continue
         ids.add(c.sourceId)

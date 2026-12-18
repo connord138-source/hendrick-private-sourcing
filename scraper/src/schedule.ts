@@ -70,3 +70,8 @@ export function nextRunDelayMs(source: SourceName, now: Date, rand: () => number
   }
   return nextWindowStart(now) - t + Math.round(rand() * 20 * MIN)
 }
+
+/** Craigslist after a block: 2 h after the first, doubling per consecutive block, at most 12 h. */
+export function blockedBackoffMs(consecutiveBlocks: number): number {
+  return Math.min(120 * MIN * 2 ** Math.max(0, consecutiveBlocks - 1), 12 * 60 * MIN)
+}

@@ -159,9 +159,11 @@ function fakeCtx(opts: FakeOpts = {}) {
   const page = { content: async () => html, url: () => url, mouse: { wheel } } as unknown as Page
   const accepted = new Set(opts.seen ?? [])
   const rejected = new Set(opts.rejected ?? [])
+  const cardCounts: number[] = []
   const ctx: SourceContext = {
     page,
     settings: { ...DEFAULT_SETTINGS, makes: ['Porsche'], ...opts.settings },
+    reportCards: (n) => void cardCounts.push(n),
     seen: opts.seenFn ?? ((id) => (accepted.has(id) ? 'accepted' : rejected.has(id) ? 'rejected' : null)),
     async visit(u) {
       visits.push(u)
@@ -179,7 +181,7 @@ function fakeCtx(opts: FakeOpts = {}) {
     },
     log: () => {},
   }
-  return { ctx, visits, pauses, wheel }
+  return { ctx, visits, pauses, wheel, cardCounts }
 }
 
 const source = createFacebookSource(() => BASE)
@@ -309,6 +311,16 @@ describe('facebookSource.collect', () => {
     const err = await source.collect(ctx).catch((e) => e)
     expect(err).toBeInstanceOf(LoginStateError)
     expect(err.state).toBe('logged_out')
+  })
+
+  it('F1: reports the card count of every search to the runner', async () => {
+    const { ctx, cardCounts } = fakeCtx({ settings: { makes: ['Porsche', 'Ferrari'] } })
+    await source.collect(ctx)
+    const perSearch = parseResults(RESULTS, `${BASE}/search`).length
+    expect(cardCounts).toEqual([perSearch, perSearch])
+    const empty = fakeCtx({ results: '<html><body><div role="main"></div></body></html>' })
+    await source.collect(empty.ctx)
+    expect(empty.cardCounts).toEqual([0])
   })
 
   it('search URLs come from the base and the settings', async () => {
