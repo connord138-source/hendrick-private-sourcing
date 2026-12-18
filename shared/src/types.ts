@@ -27,3 +27,11 @@ export type RawListing = {
   seenAt: string
   sellerType: 'private' | 'dealer' | 'unknown'
 }
+
+export type CarLike = {
+  vin: string | null
+  year: number | null
+  make: string
+  model: string | null
+  mileage: number | null
+}
