@@ -12,6 +12,13 @@ describe('passesCriteria', () => {
     expect(passesCriteria(base, S)).toEqual({ ok: true })
     expect(passesCriteria(L({ sellerType: 'unknown' }), S).ok).toBe(true)
   })
+  it('accepts titles without the make word, and reads the description when the title has no match', () => {
+    for (const title of ['2019 911 GT3', '2018 488 GTB', '2020 Huracan Evo', '720S Spider', '2019 RS6 Avant', '2021 M3 Competition', '2017 R8 V10', 'Lambo Aventador'])
+      expect(passesCriteria(L({ title }), S).ok, title).toBe(true)
+    expect(passesCriteria(L({ title: 'Must sell', description: '2019 Porsche 911 GT3, 14k miles' }), S).ok).toBe(true)
+    expect(passesCriteria(L({ title: '2019 Honda Accord' }), S)).toEqual({ ok: false, reason: 'make' })
+    expect(passesCriteria(L({ title: '2020 Mustang GT500', description: 'fast' }), S)).toEqual({ ok: false, reason: 'make' })
+  })
   it('rejects dealers first', () => {
     expect(passesCriteria(L({ sellerType: 'dealer', title: '2010 Toyota' }), S)).toEqual({ ok: false, reason: 'dealer' })
   })

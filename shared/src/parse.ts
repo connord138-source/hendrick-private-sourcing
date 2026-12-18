@@ -135,6 +135,38 @@ function matchAudi(t: string): { make: string; model: string | null } | null {
   return null
 }
 
+type ModelRule = [RegExp, string | null]
+const FALLBACK_RULES: Array<{ make: string; rules: ModelRule[] }> = [
+  { make: 'Porsche', rules: [
+    [/\b911\b|\bgt[23]\b/, '911'], [/\b718\b|\bgt4\b/, '718'], [/\bcayman\b/, 'Cayman'], [/\bboxster\b/, 'Boxster'],
+    [/\btaycan\b/, 'Taycan'], [/\bmacan\b/, 'Macan'], [/\bcayenne\b/, 'Cayenne'] ] },
+  { make: 'Ferrari', rules: [
+    [/\b458\b/, '458'], [/\b488\b/, '488'], [/\bf8\b/, 'F8'], [/\b812\b/, '812'], [/\bsf90\b/, 'SF90'],
+    [/\broma\b/, 'Roma'], [/\bportofino\b/, 'Portofino'], [/\bf12\b/, 'F12'], [/\b296\b/, '296'] ] },
+  { make: 'Lamborghini', rules: [
+    [/\bhuracan\b/, 'Huracan'], [/\baventador\b/, 'Aventador'], [/\burus\b/, 'Urus'], [/\bgallardo\b/, 'Gallardo'],
+    [/\brevuelto\b/, 'Revuelto'], [/\blambo\b/, null] ] },
+  { make: 'McLaren', rules: [
+    [/\b570s\b/, '570S'], [/\b600lt\b/, '600LT'], [/\b720s\b/, '720S'], [/\b750s\b/, '750S'],
+    [/\b765lt\b/, '765LT'], [/\bartura\b/, 'Artura'] ] },
+  { make: 'Audi RS', rules: [
+    [/\brs\s*-?\s*q8\b/, 'RS Q8'], [/\brs\s*-?\s*e-?tron\s*gt\b/, 'RS e-tron GT'], [/\btt\s*-?\s*rs\b/, 'TT RS'],
+    [/\brs\s*-?\s*([3-7])\b/, 'RS#'], [/\br8\b/, 'R8'] ] },
+]
+
+// Titles without the make word ("2019 911 GT3", "720S Spider"): unambiguous model tokens only.
+function matchByModel(t: string, year: number | null): Match | null {
+  for (const { make, rules } of FALLBACK_RULES) {
+    for (const [re, model] of rules) {
+      const m = t.match(re)
+      if (m) return { make, model: model === 'RS#' ? `RS${m[1]}` : model, year }
+    }
+  }
+  const bmw = t.match(/\bm([2-8])\b/)
+  if (bmw && year !== null) return { make: 'BMW M', model: `M${bmw[1]}`, year }
+  return null
+}
+
 export function matchMake(title: string): Match | null {
   const t = title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const year = findYear(title)
@@ -153,5 +185,5 @@ export function matchMake(title: string): Match | null {
   if (bmw) return done(bmw.make, bmw.model)
   const audi = matchAudi(t)
   if (audi) return done(audi.make, audi.model)
-  return null
+  return matchByModel(t, year)
 }

@@ -5,7 +5,7 @@ export function passesCriteria(l: RawListing, s: Settings): { ok: boolean; reaso
   const fail = (reason: string) => ({ ok: false, reason })
   if (l.sellerType === 'dealer') return fail('dealer')
 
-  const m = matchMake(l.title)
+  const m = matchMake(l.title) ?? matchMake(`${l.title} ${l.description}`)
   if (!m || !s.makes.includes(m.make)) return fail('make')
 
   const year = m.year ?? findYear(l.description)
