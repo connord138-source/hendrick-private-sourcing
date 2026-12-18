@@ -3,10 +3,19 @@ import { notifier, sendDailyDigest, sendUnsentPushes } from './alerts'
 import type { Env } from './env'
 import { handleIngest } from './ingest'
 import { supabaseStore } from './store'
-import { valuatePending } from './valuate'
+import { requeueErrorCars, valuatePending } from './valuate'
 
-/** 12:00 UTC = 7 am Eastern (standard time). Must match wrangler.toml. */
+/** 12:00 UTC: 7 am Eastern in winter (EST), 8 am in summer (EDT). Must match wrangler.toml. */
 export const DIGEST_CRON = '0 12 * * *'
+
+/** Run independent cron steps side by side: one failing must not hold back the others. */
+function settle(steps: Promise<unknown>[]): Promise<void> {
+  return Promise.allSettled(steps).then((results) => {
+    for (const r of results) {
+      if (r.status === 'rejected') console.error(`cron: ${r.reason instanceof Error ? r.reason.message : r.reason}`)
+    }
+  })
+}
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -26,19 +35,15 @@ export default {
     const store = supabaseStore(env)
     const now = new Date().toISOString()
     if (event.cron === DIGEST_CRON) {
-      ctx.waitUntil(sendDailyDigest(store, env, now))
+      // Daily: the review digest, and error cars get one more valuation try.
+      ctx.waitUntil(settle([sendDailyDigest(store, env, now), requeueErrorCars(store, now)]))
       return
     }
-    // Independent: a failing valuation run must not hold back unsent pushes, and vice versa.
     ctx.waitUntil(
-      Promise.allSettled([
+      settle([
         valuatePending(store, env, now, { notify: notifier(store, env, now) }),
         sendUnsentPushes(store, env, now),
-      ]).then((results) => {
-        for (const r of results) {
-          if (r.status === 'rejected') console.error(`cron: ${r.reason instanceof Error ? r.reason.message : r.reason}`)
-        }
-      }),
+      ]),
     )
   },
 } satisfies ExportedHandler<Env>

@@ -100,9 +100,16 @@ export function memoryStore(seed: Partial<MemoryTables> = {}): Store & { tables:
     async listPendingCars(now, limit) {
       return tables.cars
         .filter((c) => c.status === 'pending_value' && (c.retry_after === null || ts(c.retry_after) <= ts(now)))
-        .sort((a, b) => ts(a.first_seen_at) - ts(b.first_seen_at))
+        .sort((a, b) => ts(b.first_seen_at) - ts(a.first_seen_at))
         .slice(0, limit)
         .map((c) => structuredClone(c))
+    },
+    async requeueErrorCars(now, limit) {
+      const due = tables.cars
+        .filter((c) => c.status === 'error' && (c.retry_after === null || ts(c.retry_after) <= ts(now)))
+        .slice(0, limit)
+      for (const c of due) Object.assign(c, { status: 'pending_value', retry_after: null })
+      return due.length
     },
     async deferPendingCars(retryAfter) {
       for (const c of tables.cars) {

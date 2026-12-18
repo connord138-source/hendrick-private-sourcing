@@ -101,10 +101,15 @@ export interface Store {
   updatePost(id: string, patch: Partial<NewPost>): Promise<void>
   listPosts(carId: string): Promise<PostRow[]>
   addPriceHistory(row: PriceHistoryRow): Promise<void>
-  /** `pending_value` cars whose retry_after is null or ≤ now, oldest first_seen_at first. */
+  /** `pending_value` cars whose retry_after is null or ≤ now, newest first_seen_at first. */
   listPendingCars(now: string, limit: number): Promise<CarRow[]>
   /** Set retry_after on every `pending_value` car whose retry_after is null or earlier. */
   deferPendingCars(retryAfter: string): Promise<void>
+  /**
+   * Move up to `limit` `error` cars whose retry_after is null or ≤ now back to `pending_value`
+   * (retry_after cleared). Returns how many moved.
+   */
+  requeueErrorCars(now: string, limit: number): Promise<number>
   saveValuation(row: ValuationRow): Promise<void>
   latestValuation(carId: string): Promise<ValuationRow | null>
   /**

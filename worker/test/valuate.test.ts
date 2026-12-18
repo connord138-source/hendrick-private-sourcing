@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
-import { valuatePending } from '../src/valuate'
+import { requeueErrorCars, valuatePending } from '../src/valuate'
 import { memoryStore, type CarRow } from '../src/store'
-import { env, fetchSeq, later, NOW, reply, specscanOk, VIN1, VIN2, VIN3 } from './helpers'
+import { env, fetchRouter, fetchSeq, later, NOW, reply, specscanOk, VIN1, VIN2, VIN3 } from './helpers'
 
 function car(id: string, vin: string, over: Partial<CarRow> = {}): CarRow {
   return {
@@ -67,7 +67,7 @@ describe('valuatePending', () => {
   })
 
   it('503 mid-run stops the run and defers the remaining cars', async () => {
-    const store = seeded([car('c1', VIN1), car('c2', VIN2, { first_seen_at: later(1) }), car('c3', VIN3, { first_seen_at: later(2) })])
+    const store = seeded([car('c1', VIN1, { first_seen_at: later(2) }), car('c2', VIN2, { first_seen_at: later(1) }), car('c3', VIN3)])
     const fetchFn = fetchSeq(() => reply(specscanOk()), () => reply({}, 503))
     await valuatePending(store, env, run, { fetchFn })
     expect(fetchFn).toHaveBeenCalledTimes(2)
@@ -85,13 +85,35 @@ describe('valuatePending', () => {
     expect(store.tables.cars.map((c) => c.status)).toEqual(['pending_value', 'valued'])
   })
 
-  it('fatal marks the car error and the next car is still valued', async () => {
-    const store = seeded([car('c1', VIN1), car('c2', VIN2, { first_seen_at: later(1) })])
+  it('a car-specific fatal (invalid_vin) marks the car error until a day later, and the next car is still valued', async () => {
+    const store = seeded([car('c1', VIN1, { first_seen_at: later(1) }), car('c2', VIN2)])
     const fetchFn = fetchSeq(() => reply({ error: 'invalid_vin' }, 400), () => reply(specscanOk()))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await valuatePending(store, env, run, { fetchFn })
     expect(store.tables.cars.map((c) => c.status)).toEqual(['error', 'valued'])
+    expect(store.tables.cars[0].retry_after).toBe(later(24 * 60, run))
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('invalid_vin'))
+    warn.mockRestore()
+  })
+
+  it.each([
+    ['not_found', () => reply({ error: 'not_found' }, 404)],
+    ['http_404', () => new Response('<html>Not Found</html>', { status: 404 })],
+    ['bad_response', () => reply({ ok: false })],
+    ['http_418', () => new Response('', { status: 418 })],
+  ])('F5: a setup error (%s) stops the run, cars stay pending_value, one health alert across two runs', async (error, answer) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const store = seeded([car('c1', VIN1), car('c2', VIN2, { first_seen_at: later(1) })])
+    const r = fetchRouter(answer)
+    await valuatePending(store, env, run, { fetchFn: r.fn })
+    expect(r.specscanCalls()).toBe(1)
+    expect(store.tables.cars.map((c) => c.status)).toEqual(['pending_value', 'pending_value'])
+    expect(r.pushes).toEqual([expect.objectContaining({ message: `SpecScan error: ${error}` })])
+    expect(store.tables.source_health).toEqual([expect.objectContaining({ source: 'specscan', alerted: true, last_error: error })])
+
+    await valuatePending(store, env, later(30), { fetchFn: r.fn })
+    expect(r.pushes).toHaveLength(1)
+    expect(store.tables.cars.map((c) => c.status)).toEqual(['pending_value', 'pending_value'])
     warn.mockRestore()
   })
 
@@ -115,20 +137,21 @@ describe('valuatePending', () => {
   })
 
   it('low confidence goes to review, a far car uses the far factor', async () => {
-    const store = seeded([car('c1', VIN1), car('c2', VIN2, { distance_miles: 1306, first_seen_at: later(1) })])
+    const store = seeded([car('c1', VIN1, { first_seen_at: later(1) }), car('c2', VIN2, { distance_miles: 1306 })])
     // far limit = 159,000 × 0.90 = 143,100 → 160,000 asking is no deal
     const fetchFn = fetchSeq(() => reply(specscanOk({ confidence: 'low' })), () => reply(specscanOk()))
     await valuatePending(store, env, run, { fetchFn })
     expect(store.tables.cars.map((c) => c.alert)).toEqual(['review', 'no_deal'])
   })
 
-  it('values at most 20 cars per run, oldest first', async () => {
+  it('values at most 20 cars per run, newest first', async () => {
     const vins = Array.from({ length: 21 }, (_, i) => `${VIN1}-${i}`)
     const store = seeded(vins.map((v, i) => car(`c${i}`, v, { first_seen_at: later(21 - i) })))
     const fetchFn = fetchSeq(() => reply(specscanOk()))
     await valuatePending(store, env, run, { fetchFn })
     expect(fetchFn).toHaveBeenCalledTimes(20)
-    expect(store.tables.cars.find((c) => c.id === 'c0')!.status).toBe('pending_value')
+    expect(store.tables.cars.find((c) => c.id === 'c20')!.status).toBe('pending_value')
+    expect(JSON.parse((fetchFn.mock.calls[0] as any)[1].body).vin).toBe(`${VIN1}-0`)
   })
 
   it('uses stored settings over the defaults', async () => {
@@ -138,5 +161,25 @@ describe('valuatePending', () => {
     // 180,000 × 0.9 − 20,000 = 142,000; × 1.05 = 149,100 < 160,000
     expect(store.tables.cars[0].alert).toBe('no_deal')
     expect(store.tables.valuations[0].max_buy).toBe(142000)
+  })
+})
+
+describe('requeueErrorCars (daily)', () => {
+  it('F5: error cars due again (retry_after passed or unset) go back to pending_value, at most 20 a day', async () => {
+    const due = Array.from({ length: 21 }, (_, i) => car(`e${i}`, `${VIN1}-${i}`, { status: 'error', retry_after: later(-i) }))
+    const store = seeded([
+      ...due,
+      car('legacy', VIN2, { status: 'error', retry_after: null }),
+      car('recent', VIN3, { status: 'error', retry_after: later(60) }),
+      car('fine', 'X', { status: 'valued' }),
+    ])
+    expect(await requeueErrorCars(store, NOW)).toBe(20)
+    const status = (id: string) => store.tables.cars.find((c) => c.id === id)!
+    expect(store.tables.cars.filter((c) => c.status === 'pending_value')).toHaveLength(20)
+    expect(status('recent')).toMatchObject({ status: 'error', retry_after: later(60) })
+    expect(status('fine').status).toBe('valued')
+    for (const c of store.tables.cars.filter((x) => x.status === 'pending_value')) expect(c.retry_after).toBeNull()
+    expect(await requeueErrorCars(store, NOW)).toBe(2)
+    expect(status('recent').status).toBe('error')
   })
 })

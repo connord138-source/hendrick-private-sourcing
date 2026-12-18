@@ -51,7 +51,7 @@ export async function valueCar(
 ): Promise<ValueResult> {
   let res: Response
   try {
-    res = await fetchFn(`${env.SPECSCAN_URL}/v1/partner/value`, {
+    res = await fetchFn(`${env.SPECSCAN_URL.replace(/\/+$/, '')}/v1/partner/value`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Partner-Key': env.SPECSCAN_PARTNER_KEY },
       body: JSON.stringify({ vin, mileage, plan: 'sell', condition: 'good' })

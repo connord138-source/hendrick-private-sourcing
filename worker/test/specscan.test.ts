@@ -114,4 +114,10 @@ describe('valueCar', () => {
     expect(headers.has('Origin')).toBe(false)
     expect(JSON.parse(init.body as string)).toEqual({ vin: VIN, mileage: 12345, plan: 'sell', condition: 'good' })
   })
+
+  it('F5: trailing slashes on SPECSCAN_URL are stripped', async () => {
+    const f = mock(reply(okBody()))
+    await valueCar(VIN, 12345, { ...env, SPECSCAN_URL: 'https://api.example.test//' }, f)
+    expect((f as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('https://api.example.test/v1/partner/value')
+  })
 })

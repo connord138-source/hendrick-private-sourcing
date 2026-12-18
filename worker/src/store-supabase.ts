@@ -62,10 +62,21 @@ export function supabaseStore(env: Pick<Env, 'SUPABASE_URL' | 'SUPABASE_SERVICE_
             .select('*')
             .eq('status', 'pending_value')
             .or(`retry_after.is.null,retry_after.lte.${now}`)
-            .order('first_seen_at', { ascending: true })
+            .order('first_seen_at', { ascending: false })
             .limit(limit),
         ) ?? []
       )
+    },
+    async requeueErrorCars(now, limit) {
+      const due: { id: string }[] =
+        check(
+          await db.from('cars').select('id').eq('status', 'error').or(`retry_after.is.null,retry_after.lte.${now}`).limit(limit),
+        ) ?? []
+      if (due.length === 0) return 0
+      check(
+        await db.from('cars').update({ status: 'pending_value', retry_after: null }).eq('status', 'error').in('id', due.map((c) => c.id)),
+      )
+      return due.length
     },
     async deferPendingCars(retryAfter) {
       check(
