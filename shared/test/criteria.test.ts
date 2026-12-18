@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS as S, passesCriteria, type RawListing } from '../src/index'
+import { DEFAULT_SETTINGS as S, matchMake, passesCriteria, type RawListing } from '../src/index'
 
 const base: RawListing = {
   source: 'facebook', sourceId: '1', url: 'https://x/1', title: '2019 Porsche 911 GT3', description: 'Clean title. 14k miles.',
@@ -18,6 +18,15 @@ describe('passesCriteria', () => {
     expect(passesCriteria(L({ title: 'Must sell', description: '2019 Porsche 911 GT3, 14k miles' }), S).ok).toBe(true)
     expect(passesCriteria(L({ title: '2019 Honda Accord' }), S)).toEqual({ ok: false, reason: 'make' })
     expect(passesCriteria(L({ title: '2020 Mustang GT500', description: 'fast' }), S)).toEqual({ ok: false, reason: 'make' })
+  })
+  it('does not read phone numbers, prices or other brands as models', () => {
+    const civic = '2012 Honda Civic'
+    expect(passesCriteria(L({ title: civic, description: 'Call 910-812-3456' }), S)).toEqual({ ok: false, reason: 'make' })
+    expect(passesCriteria(L({ title: civic, description: 'Only $911 down' }), S)).toEqual({ ok: false, reason: 'make' })
+    expect(passesCriteria(L({ title: civic, description: '(910) 458-1234' }), S)).toEqual({ ok: false, reason: 'make' })
+    expect(passesCriteria(L({ title: '2019 Toyota Camry', description: 'faster than a 911' }), S)).toEqual({ ok: false, reason: 'make' })
+    expect(passesCriteria(L({ title: '2019 GT3 for sale', description: 'call 910-555-1234' }), S).ok).toBe(true)
+    expect(matchMake('2019 GT3 for sale')?.make).toBe('Porsche')
   })
   it('rejects dealers first', () => {
     expect(passesCriteria(L({ sellerType: 'dealer', title: '2010 Toyota' }), S)).toEqual({ ok: false, reason: 'dealer' })

@@ -155,6 +155,12 @@ describe('matchMake', () => {
     expect(m('2020 Ford Mustang GT500')).toBeNull()
     expect(m('2020 Ford Mustang GT')).toBeNull()
     expect(m('2020 GT')).toBeNull()
+    expect(m('Call 910-812-3456')).toBeNull()
+    expect(m('(910) 458-1234')).toBeNull()
+    expect(m('Only $911 down')).toBeNull()
+    expect(m('2019 Toyota Camry faster than a 911')).toBeNull()
+    expect(m('2012 Honda Civic 718')).toBeNull()
+    expect(m('2019 911 GT3')).toMatchObject({ make: 'Porsche', model: '911' })
   })
   it('returns null for other makes', () => {
     expect(m('2019 Toyota Camry')).toBeNull()

@@ -74,7 +74,7 @@ type Match = { make: string; model: string | null; year: number | null }
 
 const PORSCHE_MODELS: Array<[RegExp, string]> = [
   [/\b911\b|\bgt[23]\b|\bcarrera(?!\s*gt)\b/, '911'],
-  [/\b718\b|\bgt4\b/, '718'],
+  [/(?<![\d\-().,$])718(?![\d\-().,$])|\bgt4\b/, '718'],
   [/\bcarrera\s*gt\b/, 'Carrera GT'],
   [/\b918\b/, '918'],
   [/\bcayman\b/, 'Cayman'],
@@ -138,11 +138,11 @@ function matchAudi(t: string): { make: string; model: string | null } | null {
 type ModelRule = [RegExp, string | null]
 const FALLBACK_RULES: Array<{ make: string; rules: ModelRule[] }> = [
   { make: 'Porsche', rules: [
-    [/\b911\b|\bgt[23]\b/, '911'], [/\b718\b|\bgt4\b/, '718'], [/\bcayman\b/, 'Cayman'], [/\bboxster\b/, 'Boxster'],
+    [/(?<![\d\-().,$])911(?![\d\-().,$])|\bgt[23]\b/, '911'], [/(?<![\d\-().,$])718(?![\d\-().,$])|\bgt4\b/, '718'], [/\bcayman\b/, 'Cayman'], [/\bboxster\b/, 'Boxster'],
     [/\btaycan\b/, 'Taycan'], [/\bmacan\b/, 'Macan'], [/\bcayenne\b/, 'Cayenne'] ] },
   { make: 'Ferrari', rules: [
-    [/\b458\b/, '458'], [/\b488\b/, '488'], [/\bf8\b/, 'F8'], [/\b812\b/, '812'], [/\bsf90\b/, 'SF90'],
-    [/\broma\b/, 'Roma'], [/\bportofino\b/, 'Portofino'], [/\bf12\b/, 'F12'], [/\b296\b/, '296'] ] },
+    [/(?<![\d\-().,$])458(?![\d\-().,$])/, '458'], [/(?<![\d\-().,$])488(?![\d\-().,$])/, '488'], [/\bf8\b/, 'F8'], [/(?<![\d\-().,$])812(?![\d\-().,$])/, '812'], [/\bsf90\b/, 'SF90'],
+    [/\broma\b/, 'Roma'], [/\bportofino\b/, 'Portofino'], [/\bf12\b/, 'F12'], [/(?<![\d\-().,$])296(?![\d\-().,$])/, '296'] ] },
   { make: 'Lamborghini', rules: [
     [/\bhuracan\b/, 'Huracan'], [/\baventador\b/, 'Aventador'], [/\burus\b/, 'Urus'], [/\bgallardo\b/, 'Gallardo'],
     [/\brevuelto\b/, 'Revuelto'], [/\blambo\b/, null] ] },
@@ -153,6 +153,13 @@ const FALLBACK_RULES: Array<{ make: string; rules: ModelRule[] }> = [
     [/\brs\s*-?\s*q8\b/, 'RS Q8'], [/\brs\s*-?\s*e-?tron\s*gt\b/, 'RS e-tron GT'], [/\btt\s*-?\s*rs\b/, 'TT RS'],
     [/\brs\s*-?\s*([3-7])\b/, 'RS#'], [/\br8\b/, 'R8'] ] },
 ]
+
+const OTHER_BRANDS = /\b(?:honda|toyota|ford|chevrolet|chevy|nissan|lexus|tesla|acura|infiniti|hyundai|kia|mazda|subaru|volkswagen|vw|volvo|jeep|dodge|chrysler|ram|gmc|cadillac|buick|lincoln|mitsubishi|jaguar|land rover|range rover|maserati|bentley|rolls-royce|aston martin|lotus|alfa romeo|mini|fiat|genesis|rivian|lucid|audi|bmw|mercedes|benz)\b/i
+
+/** True when the text names a make we don't buy (or a wanted make that did not match a wanted model). */
+export function hasOtherMake(text: string): boolean {
+  return OTHER_BRANDS.test(text)
+}
 
 // Titles without the make word ("2019 911 GT3", "720S Spider"): unambiguous model tokens only.
 function matchByModel(t: string, year: number | null): Match | null {
@@ -185,5 +192,6 @@ export function matchMake(title: string): Match | null {
   if (bmw) return done(bmw.make, bmw.model)
   const audi = matchAudi(t)
   if (audi) return done(audi.make, audi.model)
+  if (hasOtherMake(t)) return null
   return matchByModel(t, year)
 }
