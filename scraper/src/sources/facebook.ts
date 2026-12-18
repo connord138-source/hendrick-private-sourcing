@@ -66,10 +66,12 @@ export function createFacebookSource(marketplaceBase: () => string): Source {
     },
 
     async collect(ctx) {
-      let loads = 0
-      /** Load a page, pausing 4–12 s after the previous one; stop the run on a checkpoint or sign-in page. */
+      /**
+       * Load a page, pausing 4–12 s first (also before the first search: checkLoggedIn has usually just
+       * loaded Marketplace); stop the run on a checkpoint or sign-in page.
+       */
       const load = async (url: string) => {
-        if (loads++ > 0) await ctx.pause(4000, 12000)
+        await ctx.pause(4000, 12000)
         await ctx.visit(url)
         const state = await currentState(ctx)
         if (state !== 'ok') throw new LoginStateError(state)

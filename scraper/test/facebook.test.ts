@@ -255,12 +255,30 @@ describe('facebookSource.collect', () => {
     }
   })
 
-  it('scrolls each results page twice and pauses 4–12 s between page loads', async () => {
+  it('scrolls each results page twice and pauses 4–12 s before every page load', async () => {
     const { ctx, visits, pauses, wheel } = fakeCtx({ settings: { makes: ['Porsche', 'Ferrari'] } })
     await source.collect(ctx)
     expect(wheel).toHaveBeenCalledTimes(4)
     expect(pauses.filter(([a, b]) => a === 2000 && b === 4000)).toHaveLength(4)
-    expect(pauses.filter(([a, b]) => a === 4000 && b === 12000)).toHaveLength(visits.length - 1)
+    expect(pauses.filter(([a, b]) => a === 4000 && b === 12000)).toHaveLength(visits.length)
+  })
+
+  it('checkLoggedIn then collect: a 4–12 s pause between the Marketplace home visit and the first search', async () => {
+    const { ctx, visits } = fakeCtx()
+    const events: string[] = []
+    const visit = ctx.visit
+    ctx.visit = async (u) => {
+      events.push(`visit ${u}`)
+      await visit(u)
+    }
+    ctx.pause = async (min, max) => void events.push(`pause ${min}-${max}`)
+    expect(await source.checkLoggedIn!(ctx)).toBe('ok')
+    await source.collect(ctx)
+    expect(events[0]).toBe('visit https://www.facebook.com/marketplace/')
+    const firstSearch = events.findIndex((e) => e.startsWith('visit') && e.includes('/search'))
+    expect(firstSearch).toBe(2)
+    expect(events[1]).toBe('pause 4000-12000')
+    expect(visits[1]).toContain('/search')
   })
 
   it('opens at most 15 detail pages per run; the rest wait for the next run unemitted', async () => {
