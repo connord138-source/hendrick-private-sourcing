@@ -421,11 +421,21 @@ describe('health', () => {
     expect((await call(store, 'POST', '/api/health/facebook', { token: null, ingestKey: 'wrong', body: { ok: true } })).status).toBe(401)
   })
 
-  it('ok → last_ok_at = now, last_error cleared', async () => {
-    const store = memoryStore({ source_health: [{ source: 'craigslist', last_ok_at: null, last_error: 'timeout', paused: false, alerted: false }] })
+  it('ok → last_ok_at = now, last_error cleared, the staleness alert re-armed', async () => {
+    const store = memoryStore({
+      source_health: [{ source: 'craigslist', last_ok_at: null, last_error: 'timeout', paused: false, alerted: false, stale_alerted: true }],
+    })
     const r = await report(store, 'craigslist', { ok: true })
     expect(r.status).toBe(200)
-    expect(r.body.health).toEqual({ source: 'craigslist', last_ok_at: NOW, last_error: null, paused: false, alerted: false })
+    expect(r.body.health).toEqual({ source: 'craigslist', last_ok_at: NOW, last_error: null, paused: false, alerted: false, stale_alerted: false })
+  })
+
+  it('an error report leaves stale_alerted as it is', async () => {
+    const store = memoryStore({
+      source_health: [{ source: 'craigslist', last_ok_at: null, last_error: null, paused: false, alerted: false, stale_alerted: true }],
+    })
+    const r = await report(store, 'craigslist', { ok: false, error: 'no_results' })
+    expect(r.body.health).toMatchObject({ last_error: 'no_results', stale_alerted: true })
   })
 
   it('checkpoint twice → one health alert, paused stays true (Review Focus 5)', async () => {
@@ -497,16 +507,16 @@ describe('health', () => {
 
   it('GET /api/health: all three sources (missing ones as nulls) and counts; works with JWT or ingest key', async () => {
     const store = seeded({
-      source_health: [{ source: 'facebook', last_ok_at: NOW, last_error: 'checkpoint', paused: true, alerted: true }],
+      source_health: [{ source: 'facebook', last_ok_at: NOW, last_error: 'checkpoint', paused: true, alerted: true, stale_alerted: false }],
     })
     store.tables.cars.push(car({ id: 'c5', vin: null, status: 'pending_value' }), car({ id: 'c6', vin: null, status: 'error' }))
     const viaJwt = await call(store, 'GET', '/api/health')
     expect(viaJwt.status).toBe(200)
     expect(viaJwt.body).toEqual({
       sources: [
-        { source: 'facebook', last_ok_at: NOW, last_error: 'checkpoint', paused: true, alerted: true },
-        { source: 'craigslist', last_ok_at: null, last_error: null, paused: false, alerted: false },
-        { source: 'specscan', last_ok_at: null, last_error: null, paused: false, alerted: false },
+        { source: 'facebook', last_ok_at: NOW, last_error: 'checkpoint', paused: true, alerted: true, stale_alerted: false },
+        { source: 'craigslist', last_ok_at: null, last_error: null, paused: false, alerted: false, stale_alerted: false },
+        { source: 'specscan', last_ok_at: null, last_error: null, paused: false, alerted: false, stale_alerted: false },
       ],
       counts: { pending_value: 1, needs_vin: 1, error: 1 },
     })

@@ -7,6 +7,8 @@ import {
 
 /** Cap on post matches for a title search; their car ids go into one `id.in.(…)` filter. */
 const TITLE_MATCHES = 500
+/** Cap on candidate rows read for unsent pushes (the newest ones). */
+const UNSENT_CANDIDATES = 50
 
 /** Supabase-backed Store (service key, bypasses RLS). Thin mapping; not unit tested. */
 export function supabaseStore(env: Pick<Env, 'SUPABASE_URL' | 'SUPABASE_SERVICE_KEY'>): Store {
@@ -117,7 +119,8 @@ export function supabaseStore(env: Pick<Env, 'SUPABASE_URL' | 'SUPABASE_SERVICE_
             .select('*')
             .eq('alert', 'push')
             .or('alerted_at.is.null,last_event.in.(relist,price_drop)')
-            .order('last_event_at', { ascending: true }),
+            .order('last_event_at', { ascending: false, nullsFirst: false })
+            .limit(UNSENT_CANDIDATES),
         ) ?? []
       return rows.filter(isUnsentPush).slice(0, limit)
     },

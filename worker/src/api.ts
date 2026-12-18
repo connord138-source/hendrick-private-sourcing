@@ -258,7 +258,7 @@ export function validateSettings(input: unknown): { settings: Settings } | { fie
 // ---- health ----
 
 const emptyHealth = (source: HealthSource): SourceHealthRow => ({
-  source, last_ok_at: null, last_error: null, paused: false, alerted: false,
+  source, last_ok_at: null, last_error: null, paused: false, alerted: false, stale_alerted: false,
 })
 
 async function healthRow(store: Store, source: HealthSource): Promise<SourceHealthRow> {
@@ -288,7 +288,7 @@ async function reportHealth(ctx: Ctx, source: string): Promise<Response> {
   if (!body.ok && (typeof body.error !== 'string' || body.error === '')) return bad('invalid_body')
 
   if (body.ok) {
-    await ctx.store.updateSourceHealth(src, { last_ok_at: ctx.now, last_error: null })
+    await ctx.store.updateSourceHealth(src, { last_ok_at: ctx.now, last_error: null, stale_alerted: false })
   } else {
     const error = body.error as string
     const wording = NEEDS_YOU[error]

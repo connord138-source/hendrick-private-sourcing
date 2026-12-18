@@ -134,7 +134,7 @@ export function memoryStore(seed: Partial<MemoryTables> = {}): Store & { tables:
     },
     async listUnsentPushes(limit) {
       const at = (c: CarRow) => ts(c.last_event_at ?? c.first_seen_at)
-      return tables.cars.filter(isUnsentPush).sort((a, b) => at(a) - at(b)).slice(0, limit).map((c) => structuredClone(c))
+      return tables.cars.filter(isUnsentPush).sort((a, b) => at(b) - at(a)).slice(0, limit).map((c) => structuredClone(c))
     },
     async listReviewedSince(since) {
       const out = []
@@ -150,7 +150,7 @@ export function memoryStore(seed: Partial<MemoryTables> = {}): Store & { tables:
     async updateSourceHealth(source, patch) {
       const row = tables.source_health.find((h) => h.source === source)
       if (row) Object.assign(row, patch)
-      else tables.source_health.push({ source, last_ok_at: null, last_error: null, paused: false, alerted: false, ...patch })
+      else tables.source_health.push({ source, last_ok_at: null, last_error: null, paused: false, alerted: false, stale_alerted: false, ...patch })
     },
     async listCars(tab, q, limit) {
       const text = searchText(q)

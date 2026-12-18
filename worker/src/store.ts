@@ -67,6 +67,8 @@ export type SourceHealthRow = {
   last_error: string | null
   paused: boolean
   alerted: boolean
+  /** Facebook / Craigslist: the "has not reported in" push went out; cleared by the next ok report. */
+  stale_alerted: boolean
 }
 
 export type OutcomeStatus = 'passed' | 'contacted' | 'bought' | 'sold'
@@ -119,7 +121,7 @@ export interface Store {
   claimCar(id: string, now: string, until: string): Promise<boolean>
   /**
    * `push` cars not yet alerted for their latest event: alerted_at null, or last_event
-   * relist / price_drop with last_event_at > alerted_at. Oldest last_event_at first.
+   * relist / price_drop with last_event_at > alerted_at. Newest last_event_at first.
    */
   listUnsentPushes(limit: number): Promise<CarRow[]>
   /** `review` cars whose latest valuation is at or after `since`, with that valuation; newest first. */

@@ -1,5 +1,5 @@
 import { handleApi } from './api'
-import { notifier, sendDailyDigest, sendUnsentPushes } from './alerts'
+import { checkStaleSources, notifier, sendDailyDigest, sendUnsentPushes } from './alerts'
 import type { Env } from './env'
 import { handleIngest } from './ingest'
 import { supabaseStore } from './store'
@@ -43,6 +43,7 @@ export default {
       settle([
         valuatePending(store, env, now, { notify: notifier(store, env, now) }),
         sendUnsentPushes(store, env, now),
+        checkStaleSources(store, env, now),
       ]),
     )
   },

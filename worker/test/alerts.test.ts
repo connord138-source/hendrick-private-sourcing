@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { notifier, pushMessage, sendDailyDigest, sendHealthAlert, sendPush, sendUnsentPushes } from '../src/alerts'
+import { checkStaleSources, notifier, pushMessage, sendDailyDigest, sendHealthAlert, sendPush, sendUnsentPushes } from '../src/alerts'
 import { handleIngest } from '../src/ingest'
 import { valuatePending } from '../src/valuate'
-import { memoryStore, type CarRow, type PostRow, type ValuationRow } from '../src/store'
+import { memoryStore, type CarRow, type PostRow, type SourceHealthRow, type ValuationRow } from '../src/store'
 import { env, fetchRouter, ingestRequest, later, listing, NOW, PUSHOVER, reply, specscanOk, VIN1, VIN2 } from './helpers'
 
 afterEach(() => vi.restoreAllMocks())
@@ -134,8 +134,8 @@ describe('sendUnsentPushes', () => {
     expect(fn).not.toHaveBeenCalled()
   })
 
-  it('sends a relist after the last alert, uses the cheapest post, and sends at most 10 per run', async () => {
-    const cars = Array.from({ length: 12 }, (_, i) => gt3({ id: `c${i}`, vin: null, last_event_at: later(-60 + i) }))
+  it('sends a relist after the last alert, uses the cheapest post, and sends at most 10 per run, newest first', async () => {
+    const cars = Array.from({ length: 12 }, (_, i) => gt3({ id: `c${i}`, vin: null, last_event_at: later(-120 + i) }))
     cars[0] = gt3({ id: 'c0', alerted_at: later(-100), last_event: 'relist', last_event_at: later(-60) })
     const posts = cars.flatMap((c) => [
       post({ id: `${c.id}-a`, car_id: c.id, source_id: `${c.id}-a`, price: 150000 }),
@@ -146,6 +146,9 @@ describe('sendUnsentPushes', () => {
     expect(await sendUnsentPushes(store, env, NOW, fn)).toBe(10)
     expect(pushes[0].message).toContain('Asking $139,500')
     expect(pushes[0].message).toContain('Craigslist · relist 1 h ago')
+    // The two oldest wait for the next run.
+    expect(store.tables.cars.find((c) => c.id === 'c1')!.alerted_at).toBeNull()
+    expect(store.tables.cars.find((c) => c.id === 'c2')!.alerted_at).toBeNull()
     expect(await sendUnsentPushes(store, env, NOW, fn)).toBe(2)
     expect(await sendUnsentPushes(store, env, NOW, fn)).toBe(0)
   })
@@ -401,6 +404,82 @@ describe('sendDailyDigest', () => {
     expect(lines.at(-1)).toBe(`and ${17 - (lines.length - 1)} more`)
     // One more line would not have fit.
     expect(msg.length + lines[0].length + 1).toBeGreaterThan(1024)
+  })
+})
+
+describe('checkStaleSources', () => {
+  // NOW is 10:00 Eastern (EST).
+  const health = (source: 'facebook' | 'craigslist', over: Partial<SourceHealthRow> = {}): SourceHealthRow => ({
+    source, last_ok_at: later(-60), last_error: null, paused: false, alerted: false, stale_alerted: false, ...over,
+  })
+  const row = (store: ReturnType<typeof memoryStore>, source: string) => store.tables.source_health.find((h) => h.source === source)!
+
+  it('Craigslist silent over 3 h → one push naming the hours; not repeated; re-armed after an ok report', async () => {
+    const store = memoryStore({ source_health: [health('facebook', { paused: true }), health('craigslist', { last_ok_at: later(-4 * 60 - 10) })] })
+    const r = fetchRouter(() => reply({}))
+    await checkStaleSources(store, env, NOW, r.fn)
+    expect(r.pushes).toEqual([
+      expect.objectContaining({ title: 'Sourcing problem: craigslist', message: 'Craigslist has not reported in 4 hours. Check the home PC.' }),
+    ])
+    expect(row(store, 'craigslist').stale_alerted).toBe(true)
+    await checkStaleSources(store, env, later(5), r.fn)
+    expect(r.pushes).toHaveLength(1)
+
+    // The ok report (api) clears the flag; the next silence alerts again.
+    await store.updateSourceHealth('craigslist', { last_ok_at: later(10), stale_alerted: false })
+    await checkStaleSources(store, env, later(20), r.fn)
+    expect(r.pushes).toHaveLength(1)
+    await checkStaleSources(store, env, later(10 + 3 * 60 + 5), r.fn)
+    expect(r.pushes).toHaveLength(2)
+  })
+
+  it('3 h or less is not stale', async () => {
+    const store = memoryStore({ source_health: [health('facebook', { last_ok_at: later(-180) }), health('craigslist', { last_ok_at: later(-179) })] })
+    const r = fetchRouter(() => reply({}))
+    await checkStaleSources(store, env, NOW, r.fn)
+    expect(r.pushes).toEqual([])
+  })
+
+  it('Facebook is only checked 10:00–23:00 Eastern, so the overnight gap never trips it', async () => {
+    const quietFb = () => memoryStore({ source_health: [health('facebook', { last_ok_at: later(-11 * 60) }), health('craigslist', { paused: true })] })
+    for (const at of [later(-1), later(13 * 60 + 1), later(-9 * 60)]) {
+      // 09:59, 23:01, 01:00 Eastern
+      const r = fetchRouter(() => reply({}))
+      await checkStaleSources(quietFb(), env, at, r.fn)
+      expect(r.pushes, at).toEqual([])
+    }
+    const r = fetchRouter(() => reply({}))
+    await checkStaleSources(quietFb(), env, NOW, r.fn)
+    expect(r.pushes).toEqual([expect.objectContaining({ message: 'Facebook has not reported in 11 hours. Check the home PC.' })])
+  })
+
+  it('a paused source is not checked', async () => {
+    const store = memoryStore({ source_health: [health('facebook', { last_ok_at: later(-600), paused: true }), health('craigslist', { last_ok_at: null, paused: true })] })
+    const r = fetchRouter(() => reply({}))
+    await checkStaleSources(store, env, NOW, r.fn)
+    expect(r.pushes).toEqual([])
+  })
+
+  it('never reported (null or no row) counts as stale', async () => {
+    const store = memoryStore({ source_health: [health('facebook', { last_ok_at: null })] })
+    const r = fetchRouter(() => reply({}))
+    await checkStaleSources(store, env, NOW, r.fn)
+    expect(r.pushes.map((p) => p.message)).toEqual([
+      'Facebook has not reported yet. Check the home PC.',
+      'Craigslist has not reported yet. Check the home PC.',
+    ])
+    expect(row(store, 'craigslist').stale_alerted).toBe(true)
+  })
+
+  it('a failed send leaves stale_alerted false, so the next run tries again', async () => {
+    quiet()
+    const store = memoryStore({ source_health: [health('facebook'), health('craigslist', { last_ok_at: later(-300) })] })
+    await checkStaleSources(store, env, NOW, fetchRouter(() => reply({}), () => reply({}, 500)).fn)
+    expect(row(store, 'craigslist').stale_alerted).toBe(false)
+    const up = fetchRouter(() => reply({}))
+    await checkStaleSources(store, env, later(5), up.fn)
+    expect(up.pushes).toHaveLength(1)
+    expect(row(store, 'craigslist').stale_alerted).toBe(true)
   })
 })
 

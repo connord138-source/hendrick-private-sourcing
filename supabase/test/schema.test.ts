@@ -80,7 +80,7 @@ describe('schema', () => {
 
   it('source_health accepts facebook, craigslist and specscan, and rejects anything else', async () => {
     for (const source of ['facebook', 'craigslist', 'specscan']) {
-      await db.query('insert into source_health (source) values ($1)', [source])
+      await db.query('insert into source_health (source) values ($1) on conflict (source) do nothing', [source])
     }
     await expect(db.query(`insert into source_health (source) values ('bogus')`)).rejects.toThrow()
   })
@@ -95,8 +95,22 @@ describe('schema', () => {
     expect(r.rows.every((x) => x.relrowsecurity)).toBe(true)
   })
 
-  it('runs all migrations in order, 003 included', () => {
-    expect(MIGRATIONS.slice(0, 3)).toEqual(['001_init.sql', '002_specscan_health.sql', '003_lock_tables.sql'])
+  it('runs all migrations in order, 004 included', () => {
+    expect(MIGRATIONS.slice(0, 4)).toEqual(['001_init.sql', '002_specscan_health.sql', '003_lock_tables.sql', '004_stale_alert.sql'])
+  })
+
+  it('004: source_health has stale_alerted (not null, default false) and rows for facebook and craigslist', async () => {
+    const r = await db.query<{ source: string; stale_alerted: boolean; last_ok_at: string | null }>(
+      'select source, stale_alerted, last_ok_at from source_health order by source',
+    )
+    expect(r.rows).toEqual([
+      { source: 'craigslist', stale_alerted: false, last_ok_at: null },
+      { source: 'facebook', stale_alerted: false, last_ok_at: null },
+    ])
+    await db.query(`insert into source_health (source) values ('specscan')`)
+    const s = await db.query<{ stale_alerted: boolean }>(`select stale_alerted from source_health where source = 'specscan'`)
+    expect(s.rows[0].stale_alerted).toBe(false)
+    await expect(db.query(`update source_health set stale_alerted = null where source = 'facebook'`)).rejects.toThrow()
   })
 
   it('leaves no RLS policies on the seven tables: only the service role can read or write', async () => {

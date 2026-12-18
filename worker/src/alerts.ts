@@ -191,6 +191,39 @@ function fitDigest(lines: string[], total: number): string {
   return ''
 }
 
+/** A scraped source that has not reported ok for longer than this gets one push. */
+export const STALE_HOURS = 3
+/** Facebook only runs 07:00–23:00 Eastern; check it 10:00–23:00 so the overnight gap never trips it. */
+const FB_CHECK_HOURS = { start: 10, end: 23 }
+const HOUR = 60 * MINUTE
+
+const easternHour = (now: string) =>
+  Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date(now)))
+
+/**
+ * Cron (every 5 min): one health push per silent spell when Facebook or Craigslist has not reported
+ * ok for over 3 hours (never reported counts). Paused sources are skipped (they already alerted).
+ * stale_alerted is set only after a successful send; the next ok report clears it.
+ */
+export async function checkStaleSources(store: Store, env: PushoverEnv, now: string, fetchFn?: typeof fetch): Promise<void> {
+  for (const source of ['facebook', 'craigslist'] as const) {
+    if (source === 'facebook') {
+      const hour = easternHour(now)
+      if (hour < FB_CHECK_HOURS.start || hour >= FB_CHECK_HOURS.end) continue
+    }
+    const health = await store.getSourceHealth(source)
+    if (health?.paused || health?.stale_alerted) continue
+    const last = health?.last_ok_at ?? null
+    const hours = last === null ? null : (Date.parse(now) - Date.parse(last)) / HOUR
+    if (hours !== null && hours <= STALE_HOURS) continue
+    const message =
+      hours === null
+        ? `${SOURCE[source]} has not reported yet. Check the home PC.`
+        : `${SOURCE[source]} has not reported in ${Math.floor(hours)} hours. Check the home PC.`
+    if (await sendHealthAlert(source, message, env, fetchFn)) await store.updateSourceHealth(source, { stale_alerted: true })
+  }
+}
+
 /** Plain health message; the once-only logic lives with the caller. */
 export async function sendHealthAlert(
   source: HealthSource,
