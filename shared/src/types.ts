@@ -13,3 +13,17 @@ export type Settings = {
 }
 
 export type Confidence = 'high' | 'low' | 'very_low' | 'withheld'
+
+export type RawListing = {
+  source: 'facebook' | 'craigslist'
+  sourceId: string
+  url: string
+  title: string
+  description: string
+  priceText: string
+  mileageText: string
+  locationText: string
+  photoUrls: string[]
+  seenAt: string
+  sellerType: 'private' | 'dealer' | 'unknown'
+}

@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS as S, passesCriteria, type RawListing } from '../src/index'
+
+const base: RawListing = {
+  source: 'facebook', sourceId: '1', url: 'https://x/1', title: '2019 Porsche 911 GT3', description: 'Clean title. 14k miles.',
+  priceText: '$139,500', mileageText: '14,000 miles', locationText: 'Raleigh, NC', photoUrls: [], seenAt: '2026-12-18T00:00:00Z', sellerType: 'private',
+}
+const L = (o: Partial<RawListing>): RawListing => ({ ...base, ...o })
+
+describe('passesCriteria', () => {
+  it('accepts a good private listing', () => {
+    expect(passesCriteria(base, S)).toEqual({ ok: true })
+    expect(passesCriteria(L({ sellerType: 'unknown' }), S).ok).toBe(true)
+  })
+  it('rejects dealers first', () => {
+    expect(passesCriteria(L({ sellerType: 'dealer', title: '2010 Toyota' }), S)).toEqual({ ok: false, reason: 'dealer' })
+  })
+  it('rejects makes not wanted', () => {
+    expect(passesCriteria(L({ title: '2019 Toyota Camry' }), S)).toEqual({ ok: false, reason: 'make' })
+    expect(passesCriteria(L({ title: '2019 BMW M340i' }), S)).toEqual({ ok: false, reason: 'make' })
+    expect(passesCriteria(base, { ...S, makes: ['Ferrari'] })).toEqual({ ok: false, reason: 'make' })
+  })
+  it('rejects old model years, with description fallback', () => {
+    expect(passesCriteria(L({ title: '2014 BMW M3' }), S)).toEqual({ ok: false, reason: 'year' })
+    expect(passesCriteria(L({ title: 'Porsche 911 GT3', description: '2012 model, 14k miles' }), S)).toEqual({ ok: false, reason: 'year' })
+    expect(passesCriteria(L({ title: '1995 Porsche 911' }), S)).toEqual({ ok: false, reason: 'year' })
+    expect(passesCriteria(L({ title: '2015 Porsche 911' }), S).ok).toBe(true)
+  })
+  it('missing year passes', () => {
+    expect(passesCriteria(L({ title: 'Porsche 911 GT3', description: 'nice' }), S).ok).toBe(true)
+  })
+  it('rejects high mileage; falls back to description; missing passes', () => {
+    expect(passesCriteria(L({ mileageText: '60,000 miles' }), S)).toEqual({ ok: false, reason: 'mileage' })
+    expect(passesCriteria(L({ mileageText: '59,999 miles' }), S).ok).toBe(true)
+    expect(passesCriteria(L({ mileageText: '', description: 'Has 75,000 miles' }), S)).toEqual({ ok: false, reason: 'mileage' })
+    expect(passesCriteria(L({ mileageText: '', description: 'nice car' }), S).ok).toBe(true)
+  })
+  it('rejects low prices; junk or missing price passes', () => {
+    expect(passesCriteria(L({ priceText: '$59,999' }), S)).toEqual({ ok: false, reason: 'price' })
+    expect(passesCriteria(L({ priceText: '$60,000' }), S).ok).toBe(true)
+    expect(passesCriteria(L({ priceText: '$123' }), S).ok).toBe(true)
+    expect(passesCriteria(L({ priceText: 'call' }), S).ok).toBe(true)
+  })
+  it('rejects branded titles, allows unstated', () => {
+    expect(passesCriteria(L({ description: 'Salvage title, 14k miles' }), S)).toEqual({ ok: false, reason: 'title' })
+    expect(passesCriteria(L({ title: '2019 Porsche 911 GT3 rebuilt' }), S)).toEqual({ ok: false, reason: 'title' })
+    expect(passesCriteria(L({ description: 'runs great' }), S).ok).toBe(true)
+  })
+  it('reports the first failing check in order', () => {
+    expect(passesCriteria(L({ title: '2010 Porsche 911', mileageText: '90,000 miles', priceText: '$50,000' }), S).reason).toBe('year')
+  })
+})
