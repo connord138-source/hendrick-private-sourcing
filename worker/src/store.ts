@@ -69,6 +69,20 @@ export type SourceHealthRow = {
   alerted: boolean
 }
 
+export type OutcomeStatus = 'passed' | 'contacted' | 'bought' | 'sold'
+
+export type OutcomeRow = {
+  car_id: string
+  status: OutcomeStatus
+  price_paid: number | null
+  sold_price: number | null
+  notes: string | null
+  updated_at: string
+}
+
+/** Page tabs: deals = alert push, review = alert review, needs_vin = status needs_vin, all = every car. */
+export type CarTab = 'deals' | 'needs_vin' | 'review' | 'all'
+
 export type ReviewedCar = { car: CarRow; valuation: ValuationRow }
 
 export type NewCar = Omit<CarRow, 'id'>
@@ -108,11 +122,37 @@ export interface Store {
   getSourceHealth(source: HealthSource): Promise<SourceHealthRow | null>
   /** Insert or update the source's health row. */
   updateSourceHealth(source: HealthSource, patch: Partial<Omit<SourceHealthRow, 'source'>>): Promise<void>
+
+  // Page API
+  /**
+   * Cars on a tab, newest last_event_at first (nulls last), at most `limit`. A non-empty `q`
+   * keeps cars whose make/model/trim/vin contains it (case-insensitive), whose year equals it,
+   * or that have a post whose title contains it.
+   */
+  listCars(tab: CarTab, q: string, limit: number): Promise<CarRow[]>
+  listPostsForCars(carIds: string[]): Promise<PostRow[]>
+  /** The latest valuation of each car that has one. */
+  latestValuationsForCars(carIds: string[]): Promise<ValuationRow[]>
+  outcomesForCars(carIds: string[]): Promise<OutcomeRow[]>
+  upsertOutcome(row: OutcomeRow): Promise<void>
+  saveSettings(settings: Settings): Promise<void>
+  listSourceHealth(): Promise<SourceHealthRow[]>
+  countCarsByStatus(status: CarStatus): Promise<number>
 }
 
+/** Stored settings over the defaults; `margins` is merged key by key. */
 export function mergeSettings(stored: unknown): Settings {
-  return stored && typeof stored === 'object' ? { ...DEFAULT_SETTINGS, ...(stored as Partial<Settings>) } : DEFAULT_SETTINGS
+  if (!stored || typeof stored !== 'object') return DEFAULT_SETTINGS
+  const s = stored as Partial<Settings>
+  const margins = s.margins && typeof s.margins === 'object' ? s.margins : {}
+  return { ...DEFAULT_SETTINGS, ...s, margins: { ...DEFAULT_SETTINGS.margins, ...margins } }
 }
+
+/** The text form of a search: trimmed, lowercased. */
+export const searchText = (q: string) => q.trim().toLowerCase()
+
+/** The year a search names, when it is exactly four digits; else null. */
+export const yearQuery = (q: string): number | null => (/^\d{4}$/.test(q) ? Number(q) : null)
 
 export const ts = (s: string) => Date.parse(s)
 

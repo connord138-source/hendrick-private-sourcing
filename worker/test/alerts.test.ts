@@ -102,6 +102,18 @@ describe('sendPush', () => {
     expect(store.tables.cars[0].alerted_at).toBe(later(5))
   })
 
+  it('a failed alerted_at stamp is logged and still returns true', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const store = memoryStore({ cars: [gt3()], posts: [post()], valuations: [valuation()] })
+    store.updateCar = async () => {
+      throw new Error('db down')
+    }
+    const { fn, pushes } = fetchRouter(() => reply({}))
+    expect(await sendPush(gt3(), valuation(), post(), env, store, NOW, fn)).toBe(true)
+    expect(pushes).toHaveLength(1)
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('db down'))
+  })
+
   it('a network error never throws', async () => {
     quiet()
     const store = memoryStore({ cars: [gt3()], posts: [post()], valuations: [valuation()] })
@@ -335,6 +347,17 @@ describe('sendDailyDigest', () => {
       '2019 Porsche 911 · Asking $150,000 · Value $171,000',
       '2019 Porsche 911 · Asking $150,000 · Value $171,000',
     ])
+  })
+
+  it('one car → singular title', async () => {
+    const store = memoryStore({
+      cars: [reviewCar('c1')],
+      posts: [post({ id: 'p-c1', car_id: 'c1' })],
+      valuations: [valuation({ car_id: 'c1', valued_at: later(-60) })],
+    })
+    const r = fetchRouter(() => reply({}))
+    await sendDailyDigest(store, env, NOW, r.fn)
+    expect(r.pushes[0].title).toBe('Daily review: 1 car')
   })
 
   it('sends nothing when there is nothing to review', async () => {

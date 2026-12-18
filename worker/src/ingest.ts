@@ -5,27 +5,14 @@ import {
 } from '@sourcing/shared'
 import { applyAlert, askingPrice, noNotify, type Notify } from './decide'
 import type { Env } from './env'
+import { hasIngestKey, json } from './http'
 import type { CarEvent, CarRow, NewCar, PostRow, Store } from './store'
 
 export type IngestResult = { accepted: number; skipped: { reason: string; count: number }[] }
 export type IngestDeps = { notify?: Notify }
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
-
-/** Constant-time string compare (the length may leak, the content does not). */
-function safeEqual(a: string, b: string): boolean {
-  const x = new TextEncoder().encode(a)
-  const y = new TextEncoder().encode(b)
-  if (x.length !== y.length) return false
-  let diff = 0
-  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i]
-  return diff === 0
-}
-
 export async function handleIngest(request: Request, env: Env, store: Store, now: string, deps: IngestDeps = {}): Promise<Response> {
-  const key = request.headers.get('X-Ingest-Key')
-  if (!env.INGEST_KEY || key === null || !safeEqual(key, env.INGEST_KEY)) return json({ error: 'unauthorized' }, 401)
+  if (!hasIngestKey(request, env)) return json({ error: 'unauthorized' }, 401)
 
   let body: unknown
   try {

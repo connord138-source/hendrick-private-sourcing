@@ -11,6 +11,8 @@ export const env: Env = {
   PUSHOVER_TOKEN: 'po-token',
   PUSHOVER_USER: 'po-user',
   PAGE_URL: 'https://page.example.test',
+  SUPABASE_ANON_KEY: 'anon-key',
+  ALLOWED_EMAILS: 'Connor@Example.test, other@example.test',
 }
 
 // Valid check digits.

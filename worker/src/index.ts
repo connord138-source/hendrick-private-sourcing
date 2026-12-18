@@ -1,3 +1,4 @@
+import { handleApi } from './api'
 import { notifier, sendDailyDigest, sendUnsentPushes } from './alerts'
 import type { Env } from './env'
 import { handleIngest } from './ingest'
@@ -15,6 +16,9 @@ export default {
       const now = new Date().toISOString()
       return handleIngest(request, env, store, now, { notify: notifier(store, env, now) })
     }
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+      return handleApi(request, env, supabaseStore(env), new Date().toISOString())
+    }
     return new Response('Not found', { status: 404 })
   },
 
@@ -25,11 +29,16 @@ export default {
       ctx.waitUntil(sendDailyDigest(store, env, now))
       return
     }
+    // Independent: a failing valuation run must not hold back unsent pushes, and vice versa.
     ctx.waitUntil(
-      (async () => {
-        await valuatePending(store, env, now, { notify: notifier(store, env, now) })
-        await sendUnsentPushes(store, env, now)
-      })(),
+      Promise.allSettled([
+        valuatePending(store, env, now, { notify: notifier(store, env, now) }),
+        sendUnsentPushes(store, env, now),
+      ]).then((results) => {
+        for (const r of results) {
+          if (r.status === 'rejected') console.error(`cron: ${r.reason instanceof Error ? r.reason.message : r.reason}`)
+        }
+      }),
     )
   },
 } satisfies ExportedHandler<Env>

@@ -7,11 +7,16 @@ compatibility_date = "2026-12-01"
 SPECSCAN_URL = "https://<fill in>"
 # Base URL of the sourcing web page, no trailing slash: "https://<fill in>.pages.dev"
 PAGE_URL = "https://<fill in>"
+# Supabase project URL, no trailing slash: "https://<project ref>.supabase.co"
+SUPABASE_URL = "https://<fill in>"
+# Emails allowed to use the page, comma-separated: "connor@example.com,other@example.com"
+ALLOWED_EMAILS = "<fill in>"
 
 # Secrets are never put here. Set them with `npx wrangler secret put <NAME>`:
-# Alerts need PUSHOVER_TOKEN and PUSHOVER_USER.
+# SUPABASE_SERVICE_KEY, SUPABASE_ANON_KEY, SPECSCAN_PARTNER_KEY, INGEST_KEY, PUSHOVER_TOKEN, PUSHOVER_USER.
+# See docs/deploy-cloud.md.
 
 [triggers]
-# Every 5 min: value pending cars, then send unsent pushes.
+# Every 5 min: value pending cars and send unsent pushes (run side by side).
 # 12:00 UTC = 7 am Eastern (standard time): daily review digest.
 crons = ["*/5 * * * *", "0 12 * * *"]

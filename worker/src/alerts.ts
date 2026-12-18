@@ -102,7 +102,14 @@ export async function sendPush(
     env,
     fetchFn,
   )
-  if (sent) await store.updateCar(car.id, { alerted_at: now })
+  if (sent) {
+    try {
+      await store.updateCar(car.id, { alerted_at: now })
+    } catch (e) {
+      // The push went out; a missing stamp only risks a repeat push, so still report it sent.
+      console.error(`sendPush: car ${car.id} sent but alerted_at not saved: ${e instanceof Error ? e.message : e}`)
+    }
+  }
   return sent
 }
 
@@ -163,7 +170,7 @@ export async function sendDailyDigest(store: Store, env: PushoverEnv, now: strin
   }
   return pushover(
     {
-      title: `Daily review: ${cars.length} cars`,
+      title: `Daily review: ${cars.length} ${cars.length === 1 ? 'car' : 'cars'}`,
       message: fitDigest(lines, cars.length),
       url: `${env.PAGE_URL}/#/review`,
       url_title: 'Open review list',

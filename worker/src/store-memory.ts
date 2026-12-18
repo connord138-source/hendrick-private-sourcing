@@ -1,4 +1,7 @@
-import { isUnsentPush, mergeSettings, ts, type CarRow, type PostRow, type PriceHistoryRow, type SourceHealthRow, type Store, type ValuationRow } from './store'
+import {
+  isUnsentPush, mergeSettings, searchText, ts, yearQuery,
+  type CarRow, type CarTab, type OutcomeRow, type PostRow, type PriceHistoryRow, type SourceHealthRow, type Store, type ValuationRow,
+} from './store'
 import type { Settings } from '@sourcing/shared'
 
 export type MemoryTables = {
@@ -7,6 +10,7 @@ export type MemoryTables = {
   price_history: PriceHistoryRow[]
   valuations: ValuationRow[]
   source_health: SourceHealthRow[]
+  outcomes: OutcomeRow[]
   /** `settings.data` of row 1; null when the row is missing. */
   settings: Partial<Settings> | null
 }
@@ -19,11 +23,33 @@ export function memoryStore(seed: Partial<MemoryTables> = {}): Store & { tables:
     price_history: [...(seed.price_history ?? [])],
     valuations: [...(seed.valuations ?? [])],
     source_health: [...(seed.source_health ?? [])],
+    outcomes: [...(seed.outcomes ?? [])],
     settings: seed.settings ?? null,
   }
   let nextId = 1
   const id = (prefix: string) => `${prefix}-${nextId++}`
   const copy = <T>(row: T | undefined): T | null => (row ? structuredClone(row) : null)
+  const onTab: Record<CarTab, (c: CarRow) => boolean> = {
+    deals: (c) => c.alert === 'push',
+    review: (c) => c.alert === 'review',
+    needs_vin: (c) => c.status === 'needs_vin',
+    all: () => true,
+  }
+  const matches = (c: CarRow, q: string) => {
+    if (q === '') return true
+    const has = (v: string | null) => v !== null && v.toLowerCase().includes(q)
+    return (
+      [c.make, c.model, c.trim, c.vin].some(has) ||
+      (c.year !== null && c.year === yearQuery(q)) ||
+      tables.posts.some((p) => p.car_id === c.id && has(p.title))
+    )
+  }
+  /** Newest last_event_at first, nulls last. */
+  const byEventDesc = (a: CarRow, b: CarRow) =>
+    a.last_event_at === b.last_event_at ? 0
+      : a.last_event_at === null ? 1
+      : b.last_event_at === null ? -1
+      : ts(b.last_event_at) - ts(a.last_event_at)
 
   return {
     tables,
@@ -118,6 +144,41 @@ export function memoryStore(seed: Partial<MemoryTables> = {}): Store & { tables:
       const row = tables.source_health.find((h) => h.source === source)
       if (row) Object.assign(row, patch)
       else tables.source_health.push({ source, last_ok_at: null, last_error: null, paused: false, alerted: false, ...patch })
+    },
+    async listCars(tab, q, limit) {
+      const text = searchText(q)
+      return tables.cars
+        .filter((c) => onTab[tab](c) && matches(c, text))
+        .sort(byEventDesc)
+        .slice(0, limit)
+        .map((c) => structuredClone(c))
+    },
+    async listPostsForCars(carIds) {
+      return tables.posts.filter((p) => carIds.includes(p.car_id)).map((p) => structuredClone(p))
+    },
+    async latestValuationsForCars(carIds) {
+      const out: ValuationRow[] = []
+      for (const carId of carIds) {
+        const v = await this.latestValuation(carId)
+        if (v) out.push(v)
+      }
+      return out
+    },
+    async outcomesForCars(carIds) {
+      return tables.outcomes.filter((o) => carIds.includes(o.car_id)).map((o) => structuredClone(o))
+    },
+    async upsertOutcome(row) {
+      tables.outcomes = tables.outcomes.filter((o) => o.car_id !== row.car_id)
+      tables.outcomes.push(structuredClone(row))
+    },
+    async saveSettings(settings) {
+      tables.settings = structuredClone(settings)
+    },
+    async listSourceHealth() {
+      return tables.source_health.map((h) => structuredClone(h))
+    },
+    async countCarsByStatus(status) {
+      return tables.cars.filter((c) => c.status === status).length
     },
   }
 }
