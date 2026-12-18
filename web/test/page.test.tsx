@@ -113,6 +113,23 @@ describe('Settings tab', () => {
     expect(sent.makes).toContain('Porsche')
   })
 
+  it('F4: a blank margin or a non-numeric field is named on the page and nothing is sent', async () => {
+    const fetch = renderApp({ hash: '#/settings', handler: ({ method, body }) => (method === 'PUT' ? { body } : undefined) })
+    const user = userEvent.setup()
+    const under = await screen.findByLabelText(/margin under/i)
+    await user.clear(under)
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/lowest-price margin/i)
+
+    await user.type(under, '20')
+    const minPrice = screen.getByLabelText(/minimum asking price/i)
+    await user.clear(minPrice)
+    await user.type(minPrice, 'abc')
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/minimum asking price/i))
+    expect(fetch.calls.some((c) => c.method === 'PUT')).toBe(false)
+  })
+
   it('shows the field named by a 400', async () => {
     renderApp({
       hash: '#/settings',

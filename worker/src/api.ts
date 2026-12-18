@@ -219,7 +219,8 @@ export function validateSettings(input: unknown): { settings: Settings } | { fie
   const m = s.margins as Record<string, unknown> | undefined
   if (!m || typeof m !== 'object') return { field: 'margins' }
   for (const k of ['under', 'mid', 'over'] as const) {
-    if (!num(m[k]) || m[k] < 0 || m[k] > 0.6) return { field: `margins.${k}` }
+    // A zero margin would make max buy the full market value.
+    if (!num(m[k]) || m[k] < 0.01 || m[k] > 0.6) return { field: `margins.${k}` }
   }
   const breaks = s.marginBreaks
   if (!Array.isArray(breaks) || breaks.length !== 2 || !breaks.every(isPositiveInt) || breaks[0] >= breaks[1]) {

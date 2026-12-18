@@ -64,6 +64,24 @@ const FIELD_TEXT: Record<string, string> = {
   makes: 'the makes (pick at least one)',
 }
 
+/** Each typed field and the API field it feeds, for naming a bad value before anything is sent. */
+const NUMBER_FIELDS: Array<[Exclude<keyof Form, 'makes'>, string]> = [
+  ['under', 'margins.under'], ['mid', 'margins.mid'], ['over', 'margins.over'],
+  ['breakLow', 'marginBreaks'], ['breakHigh', 'marginBreaks'], ['reconTransport', 'reconTransport'],
+  ['localMiles', 'localMiles'], ['localFactor', 'localFactor'], ['farFactor', 'farFactor'],
+  ['minYear', 'minYear'], ['maxMiles', 'maxMiles'], ['minPrice', 'minPrice'], ['relistDays', 'relistDays'],
+]
+
+/** The API field of the first blank or non-numeric input, or null when every input is a number. */
+function blankField(f: Form): string | null {
+  for (const [key, field] of NUMBER_FIELDS) {
+    const text = f[key].replace(/[$,\s]/g, '')
+    // Number('') is 0: a blank must never be sent as a zero.
+    if (text === '' || !Number.isFinite(Number(text))) return field
+  }
+  return null
+}
+
 function Field(props: { id: keyof Form; label: string; hint?: string; unit?: string; form: Form; set: (f: Form) => void }) {
   const { id, label, hint, unit, form, set } = props
   return (
@@ -107,6 +125,11 @@ export function SettingsTab({ api }: { api: Api }) {
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
+    const bad = blankField(form!)
+    if (bad) {
+      setNote({ ok: false, text: `Check ${FIELD_TEXT[bad] ?? bad}. Enter a number.` })
+      return
+    }
     setSaving(true)
     setNote(null)
     try {

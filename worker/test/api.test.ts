@@ -369,11 +369,21 @@ describe('settings', () => {
     expect(r.body).toEqual({ error: 'invalid_settings', field: 'margins.under' })
   })
 
+  it('F4: each margin must be between 0.01 and 0.6', async () => {
+    for (const [under, field] of [[0, 'margins.under'], [0.005, 'margins.under'], [0.61, 'margins.under']] as const) {
+      const r = await call(memoryStore(), 'PUT', '/api/settings', { body: { settings: { ...valid(), margins: { under, mid: 0.15, over: 0.1 } } } })
+      expect(r.body, String(under)).toEqual({ error: 'invalid_settings', field })
+    }
+    const r = await call(memoryStore(), 'PUT', '/api/settings', { body: { settings: { ...valid(), margins: { under: 0.6, mid: 0.15, over: 0.01 } } } })
+    expect(r.status).toBe(200)
+  })
+
   it('each bad field is named', async () => {
     const cases: Array<[Partial<Record<keyof Settings, unknown>>, string]> = [
       [{ marginBreaks: [150000, 75000] }, 'marginBreaks'],
       [{ marginBreaks: [75000] }, 'marginBreaks'],
       [{ margins: { under: 0.2, mid: -0.1, over: 0.1 } }, 'margins.mid'],
+      [{ margins: { under: 0.2, mid: 0.15, over: 0 } }, 'margins.over'],
       [{ reconTransport: 0 }, 'reconTransport'],
       [{ minPrice: 60000.5 }, 'minPrice'],
       [{ maxMiles: '60000' }, 'maxMiles'],
