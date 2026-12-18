@@ -9,7 +9,11 @@ export type Config = {
   queueFile: string
   seenFile: string
   logDir: string
+  /** Marketplace location URL the searches start from (picked in the browser: Wilmington, NC, widest radius). */
+  fbMarketplaceBase: string
 }
+
+export const DEFAULT_FB_MARKETPLACE_BASE = 'https://www.facebook.com/marketplace/wilmington'
 
 /** Settings from scraper/.env. DATA_DIR defaults to %LOCALAPPDATA%\sourcing on Windows, ~/.sourcing elsewhere. */
 export function loadConfig(
@@ -30,5 +34,6 @@ export function loadConfig(
     queueFile: path.join(dataDir, 'queue.json'),
     seenFile: path.join(dataDir, 'seen.json'),
     logDir: path.join(dataDir, 'logs'),
+    fbMarketplaceBase: (env.FB_MARKETPLACE_BASE ?? '').trim().replace(/\/+$/, '') || DEFAULT_FB_MARKETPLACE_BASE,
   }
 }
