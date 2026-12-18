@@ -18,8 +18,8 @@ export interface SourceContext {
   /** The source's own tab. */
   page: Page
   settings: Settings
-  /** True when this listing was already posted to the Worker before. */
-  seen: (sourceId: string) => boolean
+  /** The Worker's earlier answer for this listing: accepted, rejected (skipped), or null if never answered. */
+  seen: (sourceId: string) => 'accepted' | 'rejected' | null
   /** page.goto + wait for load. Always load pages through this: the runner hooks it to save fixtures. */
   visit: (url: string) => Promise<void>
   /** Random human-like wait between minMs and maxMs. */

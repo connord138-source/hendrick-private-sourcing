@@ -59,7 +59,7 @@ async function main(): Promise<void> {
     api: createWorkerApi({ baseUrl: cfg.ingestUrl, key: cfg.ingestKey, log }),
     ingest: createIngestClient({
       baseUrl: cfg.ingestUrl, key: cfg.ingestKey, queueFile: cfg.queueFile, log,
-      onAnswered: (listings) => seen.record(listings),
+      onAnswered: (entries) => seen.record(entries),
     }),
     seen,
     page: (source) => browser.pageFor(source),

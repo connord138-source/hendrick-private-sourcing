@@ -104,11 +104,14 @@ export function createFacebookSource(marketplaceBase: () => string): Source {
       for (const card of cards) {
         const seenAt = new Date().toISOString()
         const listing = cardListing(card, seenAt)
-        // Seen before: send the card every run so price drops and relists reach the Worker.
-        if (ctx.seen(card.sourceId)) {
+        const seen = ctx.seen(card.sourceId)
+        // Accepted before: send the card every run so price drops and relists reach the Worker.
+        if (seen === 'accepted') {
           out.push(listing)
           continue
         }
+        // Rejected before (dealer, branded title, …): its card alone would look acceptable, so never send it.
+        if (seen === 'rejected') continue
         if (!passesCriteria(listing, ctx.settings).ok) continue
         // Over the cap: leave it unseen; it gets its detail visit on a later run.
         if (details >= MAX_DETAIL_PAGES) {

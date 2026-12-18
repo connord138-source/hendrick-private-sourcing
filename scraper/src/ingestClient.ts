@@ -1,6 +1,7 @@
 import type { RawListing } from '@sourcing/shared'
 import { readJson, writeJson } from './jsonFile'
 import type { Log } from './log'
+import type { SeenEntry } from './seenStore'
 
 const BATCH = 50
 const BACKOFF_MS = [2_000, 8_000, 30_000]
@@ -12,8 +13,11 @@ export type IngestClientOptions = {
   /** Listings the Worker could not be reached for wait here, oldest first. */
   queueFile: string
   log: Log
-  /** Called with every batch the Worker answered (accepted or skipped), including flushed queue batches. */
-  onAnswered?: (listings: RawListing[]) => void
+  /**
+   * Called with the Worker's answer for every listing of every answered batch, including flushed queue
+   * batches. A listing the Worker skipped for a transient 'error' is left out, so it is tried again.
+   */
+  onAnswered?: (entries: SeenEntry[]) => void
   fetchFn?: typeof fetch
   sleep?: (ms: number) => Promise<void>
 }
@@ -24,6 +28,25 @@ export interface IngestClient {
 }
 
 type Outcome = 'answered' | 'dropped' | 'failed'
+type ListingResult = { source?: unknown; sourceId?: unknown; status?: unknown; reason?: unknown }
+
+/**
+ * The Worker's answer per listing, from its `results`. A listing with no entry (an older Worker) counts as
+ * accepted, as before statuses existed.
+ */
+function answers(batch: RawListing[], results: unknown): SeenEntry[] {
+  const byId = new Map<string, ListingResult>()
+  for (const r of Array.isArray(results) ? (results as ListingResult[]) : []) {
+    if (r && typeof r === 'object') byId.set(`${r.source}\u0000${r.sourceId}`, r)
+  }
+  const out: SeenEntry[] = []
+  for (const l of batch) {
+    const r = byId.get(`${l.source}\u0000${l.sourceId}`)
+    if (r?.status === 'skipped' && r.reason === 'error') continue
+    out.push({ source: l.source, sourceId: l.sourceId, status: r?.status === 'skipped' ? 'rejected' : 'accepted' })
+  }
+  return out
+}
 
 export function createIngestClient(opts: IngestClientOptions): IngestClient {
   const { key, queueFile, log, onAnswered = () => {}, fetchFn = fetch } = opts
@@ -38,6 +61,7 @@ export function createIngestClient(opts: IngestClientOptions): IngestClient {
   /** One batch: retried 3× on network errors, 5xx and 429; 401/403 (wrong key) fail at once and queue; other 4xx dropped. */
   async function send(batch: RawListing[]): Promise<Outcome> {
     let last = ''
+    let results: unknown
     for (let attempt = 0; ; attempt++) {
       try {
         const res = await fetchFn(url, {
@@ -50,7 +74,9 @@ export function createIngestClient(opts: IngestClientOptions): IngestClient {
           const body = (await res.json().catch(() => ({}))) as {
             accepted?: number
             skipped?: { reason: string; count: number }[]
+            results?: unknown
           }
+          results = body.results
           const skipped = (body.skipped ?? []).map((s) => `${s.reason} ×${s.count}`).join(', ') || 'none'
           log(`ingest: posted ${batch.length}: accepted ${body.accepted ?? '?'}, skipped ${skipped}`)
           break
@@ -77,7 +103,7 @@ export function createIngestClient(opts: IngestClientOptions): IngestClient {
     }
     // Outside the retry: a failed seen-store write must never cause a re-post.
     try {
-      onAnswered(batch)
+      onAnswered(answers(batch, results))
     } catch (e) {
       log(`ingest: could not record seen listings: ${e instanceof Error ? e.message : e}`)
     }

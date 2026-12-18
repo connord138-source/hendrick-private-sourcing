@@ -14,8 +14,8 @@
  *   "Driven 14,000 miles" gives the mileage; the description is the text after a "Seller's description"
  *   heading; photos are <img alt="Product photo of …">; the seller section starts at "Seller information"
  *   or "Seller details", and a dealer shows "Dealership" / "Dealer" / "Sold by … dealership".
- * - Login state: /checkpoint URL or security-check wording → checkpoint; /login URL or an email + pass
- *   form → logged_out.
+ * - Login state: /checkpoint URL → checkpoint; security-check wording → checkpoint only off a listing
+ *   page and only when the page has no listing links; /login URL or an email + pass form → logged_out.
  */
 import { parse, type HTMLElement, type Node } from 'node-html-parser'
 import type { LoginState } from '../types'
@@ -156,8 +156,15 @@ export function detectLoginState(html: string, url: string): LoginState {
     path = url
   }
   const doc = parse(html)
-  const text = textLines(doc).join(' ').toLowerCase()
-  if (path.includes('/checkpoint') || CHECKPOINT_PHRASES.some((p) => text.includes(p))) return 'checkpoint'
+  if (path.includes('/checkpoint')) return 'checkpoint'
+  // Security-check wording counts only off a listing page and only on a page with no listing links,
+  // so a seller's description ("confirm your identity before test drives") never pauses Facebook.
+  const onItemPage = ITEM_RE.test(path)
+  const hasItemLinks = doc.querySelectorAll('a[href]').some((a) => ITEM_RE.test(a.getAttribute('href') ?? ''))
+  if (!onItemPage && !hasItemLinks) {
+    const text = textLines(doc).join(' ').toLowerCase()
+    if (CHECKPOINT_PHRASES.some((p) => text.includes(p))) return 'checkpoint'
+  }
   if (path.includes('/login') || (doc.querySelector('input[name="email"]') && doc.querySelector('input[name="pass"]'))) return 'logged_out'
   return 'ok'
 }

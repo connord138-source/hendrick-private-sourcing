@@ -60,7 +60,7 @@ describe('postListings', () => {
     const c = client(f.fn, dir)
     await c.postListings([listing('a')])
     expect(f.calls).toEqual([{ url: `${URL_BASE}/ingest`, key: KEY, ids: ['a'] }])
-    expect(c.onAnswered).toHaveBeenCalledWith([listing('a')])
+    expect(c.onAnswered).toHaveBeenCalledWith([{ source: 'facebook', sourceId: 'a', status: 'accepted' }])
   })
 
   it('posts in batches of 50', async () => {
@@ -183,31 +183,86 @@ describe('postListings', () => {
   })
 })
 
+describe('answers recorded per listing', () => {
+  it("the Worker's results: accepted → accepted, skipped → rejected, skipped for 'error' → left out to retry", async () => {
+    const dir = tempDir()
+    const f = fakeFetch(() => ok({
+      accepted: 1,
+      skipped: [{ reason: 'dealer', count: 1 }, { reason: 'error', count: 1 }],
+      results: [
+        { source: 'facebook', sourceId: 'a', status: 'accepted' },
+        { source: 'facebook', sourceId: 'b', status: 'skipped', reason: 'dealer' },
+        { source: 'facebook', sourceId: 'c', status: 'skipped', reason: 'error' },
+      ],
+    }))
+    const c = client(f.fn, dir)
+    await c.postListings([listing('a'), listing('b'), listing('c')])
+    expect(c.onAnswered).toHaveBeenCalledWith([
+      { source: 'facebook', sourceId: 'a', status: 'accepted' },
+      { source: 'facebook', sourceId: 'b', status: 'rejected' },
+    ])
+  })
+
+  it('no results in the answer (older Worker) → every listing accepted', async () => {
+    const c = client(fakeFetch(() => ok({ accepted: 2, skipped: [] })).fn, tempDir())
+    await c.postListings([listing('a'), listing('b', 'craigslist')])
+    expect(c.onAnswered).toHaveBeenCalledWith([
+      { source: 'facebook', sourceId: 'a', status: 'accepted' },
+      { source: 'craigslist', sourceId: 'b', status: 'accepted' },
+    ])
+  })
+})
+
 describe('seen-store', () => {
   const NOW = new Date('2026-12-18T15:00:00Z')
   const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString()
+  const entry = (sourceId: string, status: 'accepted' | 'rejected' = 'accepted', source: RawListing['source'] = 'facebook') =>
+    ({ source, sourceId, status })
 
-  it('records listings per source and answers has()', () => {
+  it('records answers per source and returns them from get()', () => {
     const file = path.join(tempDir(), 'seen.json')
     const s = createSeenStore(file, () => NOW)
-    s.record([listing('a'), listing('b', 'craigslist')])
-    expect([s.has('facebook', 'a'), s.has('craigslist', 'a'), s.has('craigslist', 'b')]).toEqual([true, false, true])
+    s.record([entry('a'), entry('d', 'rejected'), entry('b', 'accepted', 'craigslist')])
+    expect([s.get('facebook', 'a'), s.get('facebook', 'd'), s.get('craigslist', 'a'), s.get('craigslist', 'b')])
+      .toEqual(['accepted', 'rejected', null, 'accepted'])
     const reopened = createSeenStore(file, () => NOW)
-    expect(reopened.has('facebook', 'a')).toBe(true)
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ facebook: { a: NOW.toISOString() }, craigslist: { b: NOW.toISOString() } })
+    expect([reopened.get('facebook', 'a'), reopened.get('facebook', 'd')]).toEqual(['accepted', 'rejected'])
+    const at = NOW.toISOString()
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      facebook: { a: { at, status: 'accepted' }, d: { at, status: 'rejected' } },
+      craigslist: { b: { at, status: 'accepted' } },
+    })
+  })
+
+  it('a later answer replaces the earlier one', () => {
+    const s = createSeenStore(path.join(tempDir(), 'seen.json'), () => NOW)
+    s.record([entry('a')])
+    s.record([entry('a', 'rejected')])
+    expect(s.get('facebook', 'a')).toBe('rejected')
+  })
+
+  it('old entries that are a bare date read as accepted; junk entries are dropped', () => {
+    const file = path.join(tempDir(), 'seen.json')
+    writeFileSync(file, JSON.stringify({ facebook: { old: daysAgo(1), junk: 42, bad: { at: daysAgo(1), status: 'maybe' } } }))
+    const s = createSeenStore(file, () => NOW)
+    expect([s.get('facebook', 'old'), s.get('facebook', 'junk'), s.get('facebook', 'bad')]).toEqual(['accepted', null, null])
   })
 
   it('entries older than 90 days are pruned on load', () => {
     const file = path.join(tempDir(), 'seen.json')
-    writeFileSync(file, JSON.stringify({ facebook: { old: daysAgo(91), recent: daysAgo(89) }, craigslist: { gone: daysAgo(120) } }))
+    writeFileSync(file, JSON.stringify({
+      facebook: { old: daysAgo(91), recent: daysAgo(89), rej: { at: daysAgo(95), status: 'rejected' } },
+      craigslist: { gone: daysAgo(120) },
+    }))
     const s = createSeenStore(file, () => NOW)
-    expect([s.has('facebook', 'old'), s.has('facebook', 'recent'), s.has('craigslist', 'gone')]).toEqual([false, true, false])
+    expect([s.get('facebook', 'old'), s.get('facebook', 'recent'), s.get('facebook', 'rej'), s.get('craigslist', 'gone')])
+      .toEqual([null, 'accepted', null, null])
   })
 
   it('a missing file is an empty store', () => {
     const s = createSeenStore(path.join(tempDir(), 'none', 'seen.json'), () => NOW)
-    expect(s.has('facebook', 'a')).toBe(false)
-    s.record([listing('a')])
-    expect(s.has('facebook', 'a')).toBe(true)
+    expect(s.get('facebook', 'a')).toBeNull()
+    s.record([entry('a')])
+    expect(s.get('facebook', 'a')).toBe('accepted')
   })
 })

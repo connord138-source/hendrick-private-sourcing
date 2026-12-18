@@ -1,6 +1,10 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, type Settings } from '@sourcing/shared'
+import { DEFAULT_SETTINGS, passesCriteria, type RawListing, type Settings } from '@sourcing/shared'
+import { createIngestClient } from '../src/ingestClient'
+import { createSeenStore } from '../src/seenStore'
 import { createFacebookSource, searchUrl } from '../src/sources/facebook'
 import { detectLoginState, parseDetail, parseResults } from '../src/sources/facebook/parse'
 import { LoginStateError, type Page, type SourceContext } from '../src/sources'
@@ -90,6 +94,20 @@ describe('detectLoginState', () => {
   it('/login URL → logged_out', () => {
     expect(detectLoginState('<html><body></body></html>', 'https://www.facebook.com/login/?next=%2Fmarketplace%2F')).toBe('logged_out')
   })
+  it('an item page whose description says "confirm your identity" → ok', () => {
+    const html = DETAIL.replace('Serious buyers only.', 'Serious buyers only; please confirm your identity with a license before a test drive.')
+    expect(html).toContain('confirm your identity')
+    expect(detectLoginState(html, item(PORSCHE))).toBe('ok')
+  })
+  it('a results page whose card text has a security-check phrase → ok (it has listing links)', () => {
+    const html = RESULTS.replace('Raleigh, NC</span></div>\n        <div class="x1iorvi4"><span class="x1lliihq x6ikm8r" dir="auto">14K', 'Raleigh, NC</span></div><span>security check done</span>\n        <div class="x1iorvi4"><span class="x1lliihq x6ikm8r" dir="auto">14K')
+    expect(html).toContain('security check done')
+    expect(detectLoginState(html, `${BASE}/search?query=Porsche`)).toBe('ok')
+  })
+  it('an item URL that redirected to a checkpoint path, or shows the login form, is still caught', () => {
+    expect(detectLoginState(CHECKPOINT, 'https://www.facebook.com/checkpoint/1501092823525282/?next=%2Fmarketplace%2Fitem%2F1%2F')).toBe('checkpoint')
+    expect(detectLoginState(LOGIN, item(PORSCHE))).toBe('logged_out')
+  })
   it('results and detail pages → ok', () => {
     expect(detectLoginState(RESULTS, `${BASE}/search?query=Porsche`)).toBe('ok')
     expect(detectLoginState(DETAIL, item(PORSCHE))).toBe('ok')
@@ -121,23 +139,37 @@ function manyResults(n: number): { html: string; ids: string[] } {
   return { html: `<html><body><div role="main">${cards}</div></body></html>`, ids }
 }
 
-function fakeCtx(opts: { results?: string; details?: Record<string, string>; seen?: string[]; settings?: Partial<Settings> } = {}) {
+type FakeOpts = {
+  results?: string
+  details?: Record<string, string>
+  /** ids the Worker accepted before */
+  seen?: string[]
+  rejected?: string[]
+  seenFn?: SourceContext['seen']
+  settings?: Partial<Settings>
+}
+
+function fakeCtx(opts: FakeOpts = {}) {
   let html = ''
   let url = 'about:blank'
   const visits: string[] = []
   const pauses: [number, number][] = []
   const wheel = vi.fn(async () => {})
   const page = { content: async () => html, url: () => url, mouse: { wheel } } as unknown as Page
-  const seen = new Set(opts.seen ?? [])
+  const accepted = new Set(opts.seen ?? [])
+  const rejected = new Set(opts.rejected ?? [])
   const ctx: SourceContext = {
     page,
     settings: { ...DEFAULT_SETTINGS, makes: ['Porsche'], ...opts.settings },
-    seen: (id) => seen.has(id),
+    seen: opts.seenFn ?? ((id) => (accepted.has(id) ? 'accepted' : rejected.has(id) ? 'rejected' : null)),
     async visit(u) {
       visits.push(u)
       url = u
       const id = u.match(/\/marketplace\/item\/(\d+)/)?.[1]
-      if (id) html = opts.details?.[id] ?? DETAIL
+      if (id) {
+        html = opts.details?.[id] ?? DETAIL
+        if (html === CHECKPOINT) url = 'https://www.facebook.com/checkpoint/1501092823525282/' // Facebook redirects there
+      }
       else if (u.includes('/search')) html = opts.results ?? RESULTS
       else html = HOME
     },
@@ -180,6 +212,49 @@ describe('facebookSource.collect', () => {
     expect(out.filter((l) => l.sourceId === PORSCHE)).toHaveLength(1) // shows up in both searches, emitted once
   })
 
+  it('a rejected id is ignored entirely: no detail visit, not emitted', async () => {
+    const { ctx, visits } = fakeCtx({ rejected: [CAYENNE] })
+    const out = await source.collect(ctx)
+    expect(visits).not.toContain(item(CAYENNE))
+    expect(out.find((l) => l.sourceId === CAYENNE)).toBeUndefined()
+  })
+
+  it('next run: a dealer listing the Worker skipped is not re-emitted; an accepted one is re-emitted card-level', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'scraper-fb-'))
+    try {
+      const store = createSeenStore(path.join(dir, 'seen.json'))
+      // A stand-in Worker answering like POST /ingest: skipped when passesCriteria fails.
+      const fetchFn = (async (_url: string, init?: RequestInit) => {
+        const { listings } = JSON.parse(String(init?.body)) as { listings: RawListing[] }
+        const results = listings.map((l) => {
+          const c = passesCriteria(l, DEFAULT_SETTINGS)
+          return c.ok ? { source: l.source, sourceId: l.sourceId, status: 'accepted' } : { source: l.source, sourceId: l.sourceId, status: 'skipped', reason: c.reason }
+        })
+        return new Response(JSON.stringify({ accepted: 0, skipped: [], results }), { status: 200 })
+      }) as unknown as typeof fetch
+      const ingest = createIngestClient({
+        baseUrl: 'https://worker.test', key: 'k', queueFile: path.join(dir, 'queue.json'), log: () => {}, fetchFn,
+        onAnswered: (entries) => store.record(entries),
+      })
+      const seenFn = (id: string) => store.get('facebook', id)
+      const details = { [CAYENNE]: DETAIL_DEALER }
+
+      const run1 = fakeCtx({ details, seenFn })
+      const out1 = await source.collect(run1.ctx)
+      expect(out1.find((l) => l.sourceId === CAYENNE)?.sellerType).toBe('dealer')
+      await ingest.postListings(out1)
+      expect([store.get('facebook', PORSCHE), store.get('facebook', CAYENNE)]).toEqual(['accepted', 'rejected'])
+
+      const run2 = fakeCtx({ details, seenFn })
+      const out2 = await source.collect(run2.ctx)
+      expect(run2.visits.filter((u) => u.includes('/item/'))).toEqual([])
+      expect(out2.map((l) => l.sourceId)).toEqual([PORSCHE])
+      expect(out2[0]).toMatchObject({ description: '', sellerType: 'unknown', priceText: '$89,500', mileageText: '14K miles' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('scrolls each results page twice and pauses 4–12 s between page loads', async () => {
     const { ctx, visits, pauses, wheel } = fakeCtx({ settings: { makes: ['Porsche', 'Ferrari'] } })
     await source.collect(ctx)
@@ -205,7 +280,7 @@ describe('facebookSource.collect', () => {
     expect(out).toHaveLength(20)
   })
 
-  it('a detail page that comes back as a checkpoint throws LoginStateError', async () => {
+  it('a detail visit redirected to a checkpoint throws LoginStateError', async () => {
     const { ctx } = fakeCtx({ details: { [PORSCHE]: CHECKPOINT } })
     await expect(source.collect(ctx)).rejects.toEqual(new LoginStateError('checkpoint'))
   })

@@ -8,7 +8,9 @@ import type { Env } from './env'
 import { hasIngestKey, json } from './http'
 import type { CarEvent, CarRow, NewCar, PostRow, Store } from './store'
 
-export type IngestResult = { accepted: number; skipped: { reason: string; count: number }[] }
+export type ListingResult = { source: string; sourceId: string; status: 'accepted' | 'skipped'; reason?: string }
+/** `results` has one entry per listing sent, in order, so the scraper can remember what was accepted. */
+export type IngestResult = { accepted: number; skipped: { reason: string; count: number }[]; results: ListingResult[] }
 export type IngestDeps = { notify?: Notify }
 
 export async function handleIngest(request: Request, env: Env, store: Store, now: string, deps: IngestDeps = {}): Promise<Response> {
@@ -30,10 +32,15 @@ export async function handleIngest(request: Request, env: Env, store: Store, now
 export async function ingestListings(store: Store, listings: unknown[], now: string, notify: Notify): Promise<IngestResult> {
   const settings = await store.loadSettings()
   const skipped = new Map<string, number>()
-  const skip = (reason: string) => skipped.set(reason, (skipped.get(reason) ?? 0) + 1)
+  const results: ListingResult[] = []
   let accepted = 0
 
   for (const item of listings) {
+    const id = idOf(item)
+    const skip = (reason: string) => {
+      skipped.set(reason, (skipped.get(reason) ?? 0) + 1)
+      results.push({ ...id, status: 'skipped', reason })
+    }
     if (!isRawListing(item)) {
       skip('invalid')
       continue
@@ -50,12 +57,22 @@ export async function ingestListings(store: Store, listings: unknown[], now: str
     try {
       await ingestOne(store, item, settings, now, notify)
       accepted++
+      results.push({ ...id, status: 'accepted' })
     } catch (e) {
       console.error(`ingest: ${item.source} ${item.sourceId} failed: ${e instanceof Error ? e.message : e}`)
       skip('error')
     }
   }
-  return { accepted, skipped: [...skipped].map(([reason, count]) => ({ reason, count })) }
+  return { accepted, skipped: [...skipped].map(([reason, count]) => ({ reason, count })), results }
+}
+
+/** source and sourceId as sent, or '' when missing (an invalid listing still gets its result entry). */
+function idOf(item: unknown): { source: string; sourceId: string } {
+  const l = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
+  return {
+    source: typeof l.source === 'string' ? l.source : '',
+    sourceId: typeof l.sourceId === 'string' ? l.sourceId : '',
+  }
 }
 
 function isHttpUrl(url: string): boolean {
@@ -184,7 +201,17 @@ async function upsertPost(store: Store, l: RawListing, p: Parsed, carId: string,
     location_text: l.locationText, photo_urls: l.photoUrls ?? [], last_seen_at: now,
   }
   if (existing) {
-    await store.updatePost(existing.id, fields)
+    // A card-level re-report (Facebook sends cards for posts it already sent in full) carries empty text
+    // and only the card's one photo: never let an empty value replace a stored one, nor a shorter photo
+    // list a longer one. Price and last_seen_at always update.
+    const keep = (sent: string, stored: string | null) => (sent.trim() === '' && stored ? stored : sent)
+    await store.updatePost(existing.id, {
+      ...fields,
+      title: keep(fields.title, existing.title),
+      description: keep(fields.description, existing.description),
+      location_text: keep(fields.location_text, existing.location_text),
+      photo_urls: fields.photo_urls.length < existing.photo_urls.length ? existing.photo_urls : fields.photo_urls,
+    })
     return existing.id
   }
   const row = await store.insertPost({ ...fields, car_id: carId, source: l.source, source_id: l.sourceId, first_seen_at: now })

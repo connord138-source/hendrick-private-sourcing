@@ -106,7 +106,7 @@ function deps(api: WorkerApi, over: Partial<RunDeps> = {}) {
   const d: RunDeps = {
     api,
     ingest: { postListings: vi.fn(async (l: RawListing[]) => void posted.push(l)) },
-    seen: { has: () => false, record: vi.fn() },
+    seen: { get: () => null, record: vi.fn() },
     page: async () => fakePage(),
     state: createRunState(),
     log: () => {},
@@ -226,17 +226,17 @@ describe('runSourceOnce', () => {
     const { api } = fakeApi()
     const page = fakePage()
     const waits: number[] = []
-    const has = vi.fn((source: string, id: string) => source === 'facebook' && id === 'old')
+    const get = vi.fn((source: string, id: string) => (source === 'facebook' && id === 'old' ? 'accepted' as const : source === 'facebook' && id === 'bad' ? 'rejected' as const : null))
     const source = fakeSource({
       collect: vi.fn(async (ctx: SourceContext) => {
         expect(ctx.page).toBe(page)
-        expect([ctx.seen('old'), ctx.seen('new')]).toEqual([true, false])
+        expect([ctx.seen('old'), ctx.seen('bad'), ctx.seen('new')]).toEqual(['accepted', 'rejected', null])
         await ctx.visit('https://facebook.com/marketplace/x')
         await ctx.pause(3000, 8000)
         return []
       }),
     })
-    const { d } = deps(api, { page: async () => page, seen: { has, record: vi.fn() }, sleep: async (ms) => void waits.push(ms), rand: () => 0.5 })
+    const { d } = deps(api, { page: async () => page, seen: { get, record: vi.fn() }, sleep: async (ms) => void waits.push(ms), rand: () => 0.5 })
     await runSourceOnce(source, d)
     expect(page.goto).toHaveBeenCalledWith('https://facebook.com/marketplace/x', { waitUntil: 'load' })
     expect(waits).toEqual([5500])
@@ -250,7 +250,7 @@ describe('saveFixturesOnce', () => {
     const page = fakePage({ 'https://a.test/1': '<html>one</html>', 'https://a.test/2': '<html>two</html>' })
     const source = fakeSource({
       collect: vi.fn(async (ctx: SourceContext) => {
-        expect(ctx.seen('anything')).toBe(false)
+        expect(ctx.seen('anything')).toBeNull()
         await ctx.visit('https://a.test/1')
         await ctx.visit('https://a.test/2')
         return [listing('1')]

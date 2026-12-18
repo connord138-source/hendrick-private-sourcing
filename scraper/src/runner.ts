@@ -37,7 +37,7 @@ export const createRunState = (): RunState => ({ settings: null, paused: {} })
 export type RunDeps = {
   api: WorkerApi
   ingest: { postListings(listings: RawListing[]): Promise<void> }
-  seen: Pick<SeenStore, 'has' | 'record'>
+  seen: Pick<SeenStore, 'get' | 'record'>
   /** The source's own tab, opened on first use. */
   page: (source: SourceName) => Promise<Page>
   state: RunState
@@ -58,7 +58,7 @@ function context(source: Source, page: Page, settings: Settings, deps: RunDeps, 
   return {
     page,
     settings,
-    seen: (sourceId) => deps.seen.has(source.name, sourceId),
+    seen: (sourceId) => deps.seen.get(source.name, sourceId),
     async visit(url) {
       await page.goto(url, { waitUntil: 'load' })
       await onVisit?.()
@@ -124,7 +124,7 @@ export async function saveFixturesOnce(source: Source, deps: RunDeps, dir: strin
     writeFileSync(file, await page.content())
     log(`saved ${file}`)
   }
-  const ctx = context(source, page, await loadSettings(deps), { ...deps, seen: { has: () => false, record: () => {} } }, save)
+  const ctx = context(source, page, await loadSettings(deps), { ...deps, seen: { get: () => null, record: () => {} } }, save)
   try {
     if (source.checkLoggedIn) {
       const state = await source.checkLoggedIn(ctx)

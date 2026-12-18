@@ -48,6 +48,23 @@ describe('POST /ingest auth and shape', () => {
     expect(body.skipped).toHaveLength(4)
   })
 
+  it('returns one result per listing, in order, with status and skip reason', async () => {
+    const store = memoryStore()
+    const { body } = await ingest(store, [
+      listing({ sourceId: 'a' }),
+      listing({ sourceId: 'b', sellerType: 'dealer' }),
+      { nonsense: true },
+      listing({ source: 'craigslist', sourceId: 'c', priceText: '$40,000' }),
+    ])
+    expect(body.results).toEqual([
+      { source: 'facebook', sourceId: 'a', status: 'accepted' },
+      { source: 'facebook', sourceId: 'b', status: 'skipped', reason: 'dealer' },
+      { source: '', sourceId: '', status: 'skipped', reason: 'invalid' },
+      { source: 'craigslist', sourceId: 'c', status: 'skipped', reason: 'price' },
+    ])
+    expect(body.accepted).toBe(1)
+  })
+
   it('skips a listing whose url is not http(s) as bad_url', async () => {
     const store = memoryStore()
     const { body } = await ingest(store, [
@@ -158,6 +175,36 @@ describe('POST /ingest pipeline', () => {
     expect(store.tables.posts[0].last_seen_at).toBe(later(120))
     expect(store.tables.cars[0].last_seen_at).toBe(later(120))
     expect(notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('a card-level re-report keeps the stored description, location and photos, and updates the price', async () => {
+    const store = memoryStore()
+    const photos = ['https://scontent.example/1.jpg', 'https://scontent.example/2.jpg', 'https://scontent.example/3.jpg']
+    const detail = listing({
+      title: '2019 Porsche 911 GT3 Touring', description: `Clean title, VIN ${VIN1}`, mileageText: 'Driven 14,000 miles',
+      priceText: '$160,000', locationText: 'Raleigh, NC', photoUrls: photos,
+    })
+    await ingest(store, [detail])
+    const card = listing({
+      title: '2019 Porsche 911 GT3', description: '', mileageText: '14K miles', priceText: '$150,000', locationText: '',
+      photoUrls: ['https://scontent.example/thumb.jpg'], sellerType: 'unknown',
+    })
+    await ingest(store, [card], later(60))
+
+    expect(store.tables.posts).toHaveLength(1)
+    expect(store.tables.posts[0]).toMatchObject({
+      title: '2019 Porsche 911 GT3', description: `Clean title, VIN ${VIN1}`, location_text: 'Raleigh, NC',
+      photo_urls: photos, price: 150000, last_seen_at: later(60),
+    })
+    expect(store.tables.cars).toHaveLength(1)
+    expect(store.tables.cars[0]).toMatchObject({ vin: VIN1, mileage: 14000, title_status: 'clean' })
+  })
+
+  it('a re-report with real new text and more photos does replace them', async () => {
+    const store = memoryStore()
+    await ingest(store, [listing({ description: `VIN ${VIN1}, 14,000 miles`, photoUrls: ['https://x.example/1.jpg'] })])
+    await ingest(store, [listing({ description: `VIN ${VIN1}, 14,000 miles. New tires.`, photoUrls: ['https://x.example/1.jpg', 'https://x.example/2.jpg'] })], later(60))
+    expect(store.tables.posts[0]).toMatchObject({ description: `VIN ${VIN1}, 14,000 miles. New tires.`, photo_urls: ['https://x.example/1.jpg', 'https://x.example/2.jpg'] })
   })
 
   it('a price drop that turns no_deal into push notifies once with price_drop and calls no SpecScan', async () => {
