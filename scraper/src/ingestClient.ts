@@ -35,7 +35,7 @@ export function createIngestClient(opts: IngestClientOptions): IngestClient {
     return Array.isArray(q) ? (q as RawListing[]) : []
   }
 
-  /** One batch: retried 3× on network errors, 5xx and 429; other 4xx dropped (it would never succeed). */
+  /** One batch: retried 3× on network errors, 5xx and 429; 401/403 (wrong key) fail at once and queue; other 4xx dropped. */
   async function send(batch: RawListing[]): Promise<Outcome> {
     let last = ''
     for (let attempt = 0; ; attempt++) {
@@ -53,8 +53,12 @@ export function createIngestClient(opts: IngestClientOptions): IngestClient {
           }
           const skipped = (body.skipped ?? []).map((s) => `${s.reason} ×${s.count}`).join(', ') || 'none'
           log(`ingest: posted ${batch.length}: accepted ${body.accepted ?? '?'}, skipped ${skipped}`)
-          onAnswered(batch)
-          return 'answered'
+          break
+        }
+        if (res.status === 401 || res.status === 403) {
+          // The key is wrong (or rotated): retrying will not help, but the listings are good. Keep them.
+          log(`ingest: ERROR HTTP ${res.status}: the Worker rejected INGEST_KEY. Check INGEST_KEY in scraper/.env matches the Worker secret. Listings are kept in the queue.`)
+          return 'failed'
         }
         if (res.status >= 400 && res.status < 500 && res.status !== 429) {
           const text = await res.text().catch(() => '')
@@ -71,6 +75,13 @@ export function createIngestClient(opts: IngestClientOptions): IngestClient {
       }
       await sleep(BACKOFF_MS[attempt])
     }
+    // Outside the retry: a failed seen-store write must never cause a re-post.
+    try {
+      onAnswered(batch)
+    } catch (e) {
+      log(`ingest: could not record seen listings: ${e instanceof Error ? e.message : e}`)
+    }
+    return 'answered'
   }
 
   async function post(listings: RawListing[]): Promise<void> {

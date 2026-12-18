@@ -4,10 +4,31 @@ import { DEFAULT_SETTINGS, type RawListing, type Settings } from '@sourcing/shar
 import type { Log } from './log'
 import { mayRunNow, nextRunDelayMs } from './schedule'
 import type { SeenStore } from './seenStore'
-import type { Page, Source, SourceContext, SourceName } from './sources'
+import { LoginStateError, type Page, type Source, type SourceContext, type SourceName } from './sources'
 import type { WorkerApi } from './workerApi'
 
 const MAX_ERROR = 200
+/** One collect may take at most this long; then the run is reported as run_timeout. */
+export const COLLECT_TIMEOUT_MS = 15 * 60_000
+
+class RunTimeout extends Error {
+  constructor() {
+    super('run_timeout')
+  }
+}
+
+/** `work`, or a RunTimeout after `ms`. The timer is always cleared. */
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new RunTimeout()), ms)
+  })
+  try {
+    return await Promise.race([work, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /** What the runner remembers between runs, for when the Worker cannot be reached. */
 export type RunState = { settings: Settings | null; paused: Partial<Record<SourceName, boolean>> }
@@ -70,18 +91,19 @@ export async function runSourceOnce(source: Source, deps: RunDeps): Promise<void
     const ctx = context(source, await deps.page(name), settings, deps)
     if (source.checkLoggedIn) {
       const state = await source.checkLoggedIn(ctx)
-      if (state !== 'ok') {
-        log(`needs you: ${state}; skipping this run`)
-        deps.state.paused[name] = true // the Worker pauses it too; stay off it if the Worker is down
-        await deps.api.reportHealth(name, { ok: false, error: state })
-        return
-      }
+      if (state !== 'ok') throw new LoginStateError(state)
     }
-    const listings = await source.collect(ctx)
+    const listings = await withTimeout(source.collect(ctx), COLLECT_TIMEOUT_MS)
     log(`collected ${listings.length} listings`)
     await deps.ingest.postListings(listings)
     await deps.api.reportHealth(name, { ok: true })
   } catch (e) {
+    if (e instanceof LoginStateError) {
+      log(`needs you: ${e.state}; skipping this run`)
+      deps.state.paused[name] = true // the Worker pauses it too; stay off it if the Worker is down
+      await deps.api.reportHealth(name, { ok: false, error: e.state })
+      return
+    }
     const error = errorText(e)
     log(`run failed: ${error}`)
     await deps.api.reportHealth(name, { ok: false, error })

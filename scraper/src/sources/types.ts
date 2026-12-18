@@ -6,6 +6,14 @@ export type SourceName = 'facebook' | 'craigslist'
 export type LoginState = 'ok' | 'checkpoint' | 'logged_out'
 
 /** What the runner hands a source for one run. */
+/** Thrown by a source that hits a security check or a login page partway through a run. */
+export class LoginStateError extends Error {
+  constructor(public state: 'checkpoint' | 'logged_out') {
+    super(`facebook ${state}`)
+    this.name = 'LoginStateError'
+  }
+}
+
 export interface SourceContext {
   /** The source's own tab. */
   page: Page

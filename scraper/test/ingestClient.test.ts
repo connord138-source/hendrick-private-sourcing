@@ -147,6 +147,33 @@ describe('postListings', () => {
     expect(queued(dir).sort()).toEqual(['a', 'b'])
   })
 
+  it.each([401, 403])('%i (wrong ingest key) → queued at once, not retried, not dropped, not marked seen', async (code) => {
+    const dir = tempDir()
+    const logs: string[] = []
+    const f = fakeFetch(() => status(code))
+    const onAnswered = vi.fn()
+    const c = createIngestClient({
+      baseUrl: URL_BASE, key: KEY, queueFile: path.join(dir, 'queue.json'), fetchFn: f.fn,
+      sleep: async () => {}, log: (m) => void logs.push(m), onAnswered,
+    })
+    await c.postListings([listing('a'), listing('b')])
+    expect(f.calls).toHaveLength(1)
+    expect(queued(dir)).toEqual(['a', 'b'])
+    expect(onAnswered).not.toHaveBeenCalled()
+    expect(logs.some((m) => m.includes('ERROR') && m.includes('INGEST_KEY'))).toBe(true)
+  })
+
+  it('a failed seen-store write is logged and never causes a re-post or a queue entry', async () => {
+    const dir = tempDir()
+    const f = fakeFetch(() => ok())
+    const c = client(f.fn, dir, vi.fn(() => {
+      throw new Error('disk full')
+    }))
+    await expect(c.postListings([listing('a')])).resolves.toBeUndefined()
+    expect(f.calls).toHaveLength(1)
+    expect(existsSync(path.join(dir, 'queue.json')) ? queued(dir) : []).toEqual([])
+  })
+
   it('a corrupt queue file is set aside, not fatal', async () => {
     const dir = tempDir()
     writeFileSync(path.join(dir, 'queue.json'), '{not json')

@@ -43,10 +43,11 @@ export function createWorkerApi({ baseUrl, key, fetchFn = fetch, log }: WorkerAp
 
   return {
     async getHealth() {
-      const body = (await call('GET', '/api/health')) as { sources?: { source?: unknown; paused?: unknown }[] } | null
-      if (!body || !Array.isArray(body.sources)) return null
+      const body = (await call('GET', '/api/health')) as { sources?: ({ source?: unknown; paused?: unknown } | null)[] } | null
+      if (!body || typeof body !== 'object' || !Array.isArray(body.sources)) return null
       const out: Partial<Record<SourceName, SourceHealth>> = {}
       for (const s of body.sources) {
+        if (!s || typeof s !== 'object') return null // malformed answer: use the last-known state
         if (s.source === 'facebook' || s.source === 'craigslist') out[s.source] = { paused: s.paused === true }
       }
       return out

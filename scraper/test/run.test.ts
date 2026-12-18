@@ -4,9 +4,9 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type RawListing, type Settings } from '@sourcing/shared'
 import { nextRunDelayMs } from '../src/schedule'
-import { createRunState, runSourceOnce, saveFixturesOnce, type RunDeps } from '../src/runner'
-import type { HealthReport, WorkerApi } from '../src/workerApi'
-import type { Page, Source, SourceContext } from '../src/sources'
+import { COLLECT_TIMEOUT_MS, createRunState, runSourceOnce, saveFixturesOnce, type RunDeps } from '../src/runner'
+import { LoginStateError, type Page, type Source, type SourceContext } from '../src/sources'
+import { createWorkerApi, type HealthReport, type WorkerApi } from '../src/workerApi'
 
 const MIN = 60_000
 const dirs: string[] = []
@@ -158,6 +158,41 @@ describe('runSourceOnce', () => {
     expect(source.collect).not.toHaveBeenCalled()
   })
 
+  it('LoginStateError thrown partway through collect → health error with its state, local pause, nothing posted', async () => {
+    const { api, reports } = fakeApi()
+    const source = fakeSource({
+      collect: vi.fn(async () => {
+        throw new LoginStateError('checkpoint')
+      }),
+    })
+    const { d, posted } = deps(api)
+    await runSourceOnce(source, d)
+    expect(reports).toEqual([{ source: 'facebook', report: { ok: false, error: 'checkpoint' } }])
+    expect(posted).toEqual([])
+    vi.mocked(api.getHealth).mockResolvedValue(null) // Worker unreachable: stay paused
+    await runSourceOnce(source, d)
+    expect(source.collect).toHaveBeenCalledOnce()
+  })
+
+  it('a collect that runs past 15 minutes → ok:false run_timeout, nothing posted', async () => {
+    vi.useFakeTimers()
+    try {
+      const { api, reports } = fakeApi()
+      const source = fakeSource({ collect: vi.fn(() => new Promise<RawListing[]>(() => {})) })
+      const { d, posted } = deps(api)
+      const run = runSourceOnce(source, d)
+      await vi.advanceTimersByTimeAsync(COLLECT_TIMEOUT_MS - 1)
+      expect(reports).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      await run
+      expect(COLLECT_TIMEOUT_MS).toBe(15 * MIN)
+      expect(reports).toEqual([{ source: 'facebook', report: { ok: false, error: 'run_timeout' } }])
+      expect(posted).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a thrown error in collect → ok:false with the message cut to 200 chars; the next run still works', async () => {
     const { api, reports } = fakeApi()
     const source = fakeSource()
@@ -229,5 +264,36 @@ describe('saveFixturesOnce', () => {
     expect(reports).toEqual([])
     expect(d.seen.record).not.toHaveBeenCalled()
     expect(api.getHealth).not.toHaveBeenCalled()
+  })
+})
+
+describe('workerApi.getHealth', () => {
+  const answer = (body: unknown) =>
+    createWorkerApi({
+      baseUrl: 'https://worker.example.test', key: 'k', log: () => {},
+      fetchFn: (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch,
+    })
+
+  it.each([{ sources: [null] }, { sources: [42] }, { sources: 'x' }, null, []])('malformed answer %j → null, never a throw', async (body) => {
+    await expect(answer(body).getHealth()).resolves.toBeNull()
+  })
+
+  it('a well-formed answer → paused per source', async () => {
+    const health = await answer({ sources: [{ source: 'facebook', paused: true }, { source: 'specscan', paused: false }] }).getHealth()
+    expect(health).toEqual({ facebook: { paused: true } })
+  })
+
+  it('malformed health after a paused answer → the runner keeps the last-known paused state', async () => {
+    let body: unknown = { sources: [{ source: 'facebook', paused: true }] }
+    const api = createWorkerApi({
+      baseUrl: 'https://worker.example.test', key: 'k', log: () => {},
+      fetchFn: (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch,
+    })
+    const source = fakeSource()
+    const { d } = deps(api)
+    await runSourceOnce(source, d)
+    body = { sources: [null] }
+    await runSourceOnce(source, d)
+    expect(source.collect).not.toHaveBeenCalled()
   })
 })
