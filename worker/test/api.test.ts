@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { DEFAULT_SETTINGS, type Settings } from '@sourcing/shared'
 import { handleApi } from '../src/api'
+import { checkStaleSources } from '../src/alerts'
 import { memoryStore, type CarRow, type MemoryTables, type PostRow, type ValuationRow } from '../src/store'
 import { env, later, NOW, PUSHOVER, reply, VIN1, VIN2, VIN3 } from './helpers'
 
@@ -503,6 +504,20 @@ describe('health', () => {
     expect(r.body.health).toMatchObject({ source: 'facebook', paused: false, alerted: false, last_error: null })
     await report(store, 'facebook', { ok: false, error: 'checkpoint' }, f)
     expect(f.pushes).toHaveLength(2)
+  })
+
+  it('resume sets last_ok_at = now, so it does not set off a staleness push', async () => {
+    const store = memoryStore({
+      source_health: [
+        { source: 'facebook', last_ok_at: later(-600), last_error: 'checkpoint', paused: true, alerted: true, stale_alerted: false },
+        { source: 'craigslist', last_ok_at: NOW, last_error: null, paused: false, alerted: false, stale_alerted: false },
+      ],
+    })
+    const r = await call(store, 'POST', '/api/health/facebook/resume')
+    expect(r.body.health).toMatchObject({ paused: false, last_ok_at: NOW })
+    const f = fakeFetch()
+    await checkStaleSources(store, env, later(5), f.fn)
+    expect(f.pushes).toEqual([])
   })
 
   it('GET /api/health: all three sources (missing ones as nulls) and counts; works with JWT or ingest key', async () => {

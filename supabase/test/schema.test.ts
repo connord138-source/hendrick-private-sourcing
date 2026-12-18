@@ -99,6 +99,13 @@ describe('schema', () => {
     expect(MIGRATIONS.slice(0, 4)).toEqual(['001_init.sql', '002_specscan_health.sql', '003_lock_tables.sql', '004_stale_alert.sql'])
   })
 
+  it('004 can be run again without error', async () => {
+    const m004 = migrations[MIGRATIONS.indexOf('004_stale_alert.sql')]
+    await db.exec(m004)
+    const r = await db.query<{ n: number }>('select count(*)::int as n from source_health')
+    expect(r.rows[0].n).toBe(2)
+  })
+
   it('004: source_health has stale_alerted (not null, default false) and rows for facebook and craigslist', async () => {
     const r = await db.query<{ source: string; stale_alerted: boolean; last_ok_at: string | null }>(
       'select source, stale_alerted, last_ok_at from source_health order by source',

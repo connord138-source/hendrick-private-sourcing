@@ -311,6 +311,7 @@ async function reportHealth(ctx: Ctx, source: string): Promise<Response> {
 async function resume(ctx: Ctx, source: string): Promise<Response> {
   if (!HEALTH_SOURCES.includes(source as HealthSource)) return bad('invalid_source')
   const src = source as HealthSource
-  await ctx.store.updateSourceHealth(src, { paused: false, alerted: false, last_error: null })
+  // last_ok_at = now: a long pause must not set off a "has not reported" push the moment it is resumed.
+  await ctx.store.updateSourceHealth(src, { paused: false, alerted: false, last_error: null, last_ok_at: ctx.now })
   return json({ health: await healthRow(ctx.store, src) })
 }

@@ -164,6 +164,36 @@ describe('valuatePending', () => {
   })
 })
 
+describe('one bad car (re-review)', () => {
+  it('a car whose answer is fatal but not car-specific alerts once and is not retried for 24 h', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const BAD = `${VIN1}-bad`
+    // The bad car is the newest, so it comes first in the queue.
+    const cars = [car('bad', BAD, { first_seen_at: later(100) }), ...Array.from({ length: 10 }, (_, i) => car(`g${i}`, `${VIN2}-${i}`, { first_seen_at: later(i) }))]
+    const store = seeded(cars)
+    const pushes: string[] = []
+    let badCalls = 0
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === 'https://api.pushover.net/1/messages.json') {
+        pushes.push(String(new URLSearchParams(String(init?.body)).get('message')))
+        return reply({ status: 1 })
+      }
+      if (JSON.parse(String(init?.body)).vin === BAD) {
+        badCalls++
+        return reply({ ok: true })
+      }
+      return reply(specscanOk())
+    }) as unknown as typeof fetch
+    for (let i = 0; i < 12; i++) await valuatePending(store, env, later(5 + 5 * i), { fetchFn })
+    expect(pushes).toEqual(['SpecScan error: bad_response'])
+    expect(badCalls).toBe(1)
+    const bad = store.tables.cars.find((c) => c.id === 'bad')!
+    expect(bad).toMatchObject({ status: 'pending_value', retry_after: later(5 + 24 * 60) })
+    expect(store.tables.cars.filter((c) => c.status === 'valued')).toHaveLength(10)
+    warn.mockRestore()
+  })
+})
+
 describe('requeueErrorCars (daily)', () => {
   it('F5: error cars due again (retry_after passed or unset) go back to pending_value, at most 20 a day', async () => {
     const due = Array.from({ length: 21 }, (_, i) => car(`e${i}`, `${VIN1}-${i}`, { status: 'error', retry_after: later(-i) }))

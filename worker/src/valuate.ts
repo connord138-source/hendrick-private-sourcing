@@ -53,6 +53,12 @@ export async function valuatePending(store: Store, env: Env, now: string, deps: 
     }
     if (r.kind === 'fatal') {
       const keyRefused = KEY_REFUSED.has(r.error)
+      if (!keyRefused) {
+        // The error may be about this car alone (a VIN SpecScan cannot handle): hold it back a day so it
+        // cannot head the newest-first queue every run and re-trigger the alert after other cars succeed.
+        // (A refused key is never about one car: those cars stay ready for the moment the key is fixed.)
+        await store.updateCar(car.id, { retry_after: minutesAfter(now, ERROR_RETRY_HOURS * 60) })
+      }
       console.warn(`valuate: SpecScan ${keyRefused ? 'refused the partner key' : 'error'}: ${r.error}`)
       await specscanDown(store, env, r.error, keyRefused ? `SpecScan key refused: ${r.error}` : `SpecScan error: ${r.error}`, deps.fetchFn)
       return
