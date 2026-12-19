@@ -74,6 +74,26 @@ const cardListing = (c: Card, region: string, seenAt: string): RawListing => ({
   sellerType: 'private', // the cto category is by-owner only
 })
 
+/**
+ * Craigslist's search page fills in its results with JavaScript after the page has loaded
+ * (real saved pages showed "retrieving results"). Wait until a posting link appears or the
+ * "no results" box is actually shown, up to 15 s, then read whatever is there.
+ */
+const RESULTS_READY = `(() => {
+  const posting = [...document.querySelectorAll('a[href]')].some((a) => /\\/\\d+\\.html(?:[?#]|$)/.test(a.getAttribute('href') || ''))
+  const none = document.querySelector('.cl-no-results-widget')
+  return posting || (none !== null && none.offsetParent !== null)
+})()`
+
+export async function waitForResults(page: { waitForFunction?: (fn: string, arg?: unknown, opts?: { timeout?: number }) => Promise<unknown> }): Promise<void> {
+  if (typeof page.waitForFunction !== 'function') return
+  try {
+    await page.waitForFunction(RESULTS_READY, undefined, { timeout: 15_000 })
+  } catch {
+    // timed out: read the page as it is
+  }
+}
+
 export const craigslistSource: Source = {
   name: 'craigslist',
 
@@ -94,6 +114,7 @@ export const craigslistSource: Source = {
         return []
       }
       await load(url)
+      await waitForResults(ctx.page as never)
       const found = parseResults(await ctx.page.content(), ctx.page.url())
       ctx.log(`${region}: ${found.length} cards`)
       ctx.reportCards(found.length)

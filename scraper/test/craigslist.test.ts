@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, findVin, passesCriteria, type Settings } from '@sourcing/shared'
-import { craigslistSource, REGIONS, searchUrl } from '../src/sources/craigslist'
+import { craigslistSource, REGIONS, searchUrl, waitForResults } from '../src/sources/craigslist'
 import { detectBlocked, parseDetail, parseResults } from '../src/sources/craigslist/parse'
 import { sources, type Page, type SourceContext } from '../src/sources'
 
@@ -157,6 +157,16 @@ function fakeCtx(opts: FakeOpts = {}) {
 
 const searches = (visits: string[]) => visits.filter((u) => u.includes('/search/cto'))
 const detailsOf = (visits: string[]) => visits.filter((u) => u.endsWith('.html'))
+
+describe('waitForResults', () => {
+  it('waits on the page for results before reading it, and tolerates a timeout', async () => {
+    const calls: { opts?: { timeout?: number } }[] = []
+    await waitForResults({ waitForFunction: async (_fn, _arg, opts) => void calls.push({ opts }) })
+    expect(calls).toEqual([{ opts: { timeout: 15_000 } }])
+    await expect(waitForResults({ waitForFunction: async () => { throw new Error('Timeout 15000ms exceeded') } })).resolves.toBeUndefined()
+    await expect(waitForResults({})).resolves.toBeUndefined()
+  })
+})
 
 describe('craigslistSource.collect', () => {
   it('is registered with the runner and has no login check', () => {
