@@ -3,7 +3,38 @@ export function parsePrice(text: string): number | null {
   const m = text.match(/\$\s*(\d[\d,]*(?:\.\d+)?)/)
   if (!m) return null
   const n = Math.round(Number(m[1].replace(/,/g, '')))
-  return n >= 1000 ? n : null
+  if (n < 1000 || isPlaceholderPrice(n)) return null
+  return n
+}
+
+/** "$1,234,567", "$111,111", "$9,999,999": sellers who won't post a real price. */
+export function isPlaceholderPrice(n: number): boolean {
+  const d = String(n)
+  if (n >= 5_000_000) return true
+  if (d.length >= 5 && /^(\d)\1+$/.test(d)) return true
+  return d.length >= 5 && '1234567890'.startsWith(d)
+}
+
+/**
+ * Wording that dealers (and dealers posting as people) use and private sellers rarely do.
+ * Bare "dealer" is left out on purpose: private sellers write "dealer serviced".
+ */
+const DEALER_WORDING = new RegExp(
+  [
+    'financing (?:is )?available', 'we finance', 'in-house financing', 'easy financing', 'financing options',
+    'trades? (?:are )?welcome', 'we take trades', 'trade-?ins? (?:are )?welcome',
+    'shipping nationwide', 'nationwide shipping', 'we ship nationwide',
+    'certified pre-?owned', '\\bcpo\\b',
+    'no hidden fees', '\\bdoc(?:ument(?:ation)?)? fees?\\b', '\\bdealer fees?\\b', 'plus tax,? (?:tag|title)',
+    '\\bstock ?(?:#|no\\.?|number)', 'my bank or yours',
+    'visit (?:us|our)\\b', 'our (?:inventory|showroom|dealership|lot)\\b', 'come see us',
+    '\\b(?:auto|car) (?:sales|group)\\b', '\\bautogroup\\b', '\\bhendrick\\b',
+  ].join('|'),
+  'i',
+)
+
+export function looksLikeDealer(text: string): boolean {
+  return DEALER_WORDING.test(text)
 }
 
 const MILES_PER_KM = 0.621371

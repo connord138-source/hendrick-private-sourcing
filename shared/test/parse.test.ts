@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findVin, matchMake, parseMileage, parsePrice, parseTitle } from '../src/index'
+import { findVin, matchMake, parseMileage, parsePrice, parseTitle, looksLikeDealer } from '../src/index'
 
 describe('parsePrice', () => {
   it('reads plain and obo prices', () => {
@@ -165,5 +165,24 @@ describe('matchMake', () => {
   it('returns null for other makes', () => {
     expect(m('2019 Toyota Camry')).toBeNull()
     expect(m('')).toBeNull()
+  })
+})
+
+describe('placeholder prices and dealer wording (from real Marketplace pages, Dec 2026)', () => {
+  it('treats placeholder prices as no price', () => {
+    expect(parsePrice('$1,234,567')).toBeNull()
+    expect(parsePrice('$111,111')).toBeNull()
+    expect(parsePrice('$9,999,999')).toBeNull()
+    expect(parsePrice('$123,456')).toBeNull()
+    expect(parsePrice('$233,057')).toBe(233057)
+    expect(parsePrice('$111,500')).toBe(111500)
+  })
+  it('spots dealer wording but not private-seller phrases', () => {
+    expect(looksLikeDealer('*Shipping Nationwide* *Trades Welcome*')).toBe(true)
+    expect(looksLikeDealer('Now available: 2026 CPO 911 GT3')).toBe(true)
+    expect(looksLikeDealer('NO HIDDEN FEES! MY BANK OR YOURS')).toBe(true)
+    expect(looksLikeDealer('Stevenson-Hendrick Mazda in Wilmington, NC\nFinancing Available!')).toBe(true)
+    expect(looksLikeDealer('Dealer serviced, clean CARFAX, reasonable offers considered.')).toBe(false)
+    expect(looksLikeDealer('Low miles, PPF, Loaded. MSRP $124k, Asking $97,800')).toBe(false)
   })
 })

@@ -107,7 +107,7 @@ describe('regions and search URLs', () => {
     const s: Settings = { ...DEFAULT_SETTINGS, minPrice: 70_000, minYear: 2017, maxMiles: 50_000 }
     const url = new URL(searchUrl('raleigh', s)!)
     expect(url.origin + url.pathname).toBe('https://raleigh.craigslist.org/search/cto')
-    expect(url.searchParams.get('query')).toBe('porsche|ferrari|lamborghini|mclaren|amg|"bmw m"|"audi rs"')
+    expect(url.searchParams.get('query')).toBe('porsche|ferrari|lamborghini|mclaren|amg|bmw|audi')
     expect([...url.searchParams].slice(1)).toEqual([
       ['min_price', '70000'], ['min_auto_year', '2017'], ['max_auto_miles', '50000'], ['sort', 'date'],
     ])

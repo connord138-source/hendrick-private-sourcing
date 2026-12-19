@@ -140,6 +140,9 @@ export function parseDetail(html: string, _url: string): DetailFields {
 function sellerType(lines: string[]): DetailFields['sellerType'] {
   const sellerStart = lines.findIndex((l) => SELLER_HEADING_RE.test(l))
   const sellerLines = sellerStart >= 0 ? lines.slice(sellerStart + 1) : []
+  // The account's own listings (Connor lists Hendrick cars) show "Mark as sold" / "Mark as pending":
+  // never a private-party buy, so they are excluded like a dealer.
+  if (lines.some((l) => /^mark as (?:sold|pending)$/i.test(l))) return 'dealer'
   const isDealer =
     lines.some((l) => /^(?:dealership|dealer)$/i.test(l) || /^sold by\b.*\bdealer(?:ship)?\b/i.test(l)) ||
     sellerLines.some((l) => /\bdealer(?:ship)?\b/i.test(l))

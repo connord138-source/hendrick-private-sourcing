@@ -29,20 +29,24 @@ export const REGIONS: Record<string, string> = {
   richmond: 'Richmond, VA',
 }
 
-/** Search term per make in the settings (same terms as Facebook). A make not listed here is not searched. */
+/**
+ * Search word per make in the settings. Single words only: real saved pages (Dec 2026) showed the
+ * quoted phrases "bmw m" / "audi rs" inside the OR query returned no results in every region.
+ * BMW and Audi bring in non-M / non-RS cars; the make filter drops those from the card titles.
+ */
 const SEARCH_TERMS: Record<string, string> = {
-  Porsche: 'Porsche',
-  Ferrari: 'Ferrari',
-  Lamborghini: 'Lamborghini',
-  McLaren: 'McLaren',
-  'Mercedes-AMG': 'AMG',
-  'BMW M': 'BMW M',
-  'Audi RS': 'Audi RS',
+  Porsche: 'porsche',
+  Ferrari: 'ferrari',
+  Lamborghini: 'lamborghini',
+  McLaren: 'mclaren',
+  'Mercedes-AMG': 'amg',
+  'BMW M': 'bmw',
+  'Audi RS': 'audi',
 }
 
-/** `porsche|ferrari|amg|"bmw m"` from the settings' makes, or null when no make has a term. */
+/** `porsche|ferrari|amg|bmw` from the settings' makes, or null when no make has a term. */
 export function searchQuery(s: Settings): string | null {
-  const terms = s.makes.map((m) => SEARCH_TERMS[m]).filter(Boolean).map((t) => (t.includes(' ') ? `"${t.toLowerCase()}"` : t.toLowerCase()))
+  const terms = [...new Set(s.makes.map((m) => SEARCH_TERMS[m]).filter(Boolean))]
   return terms.length ? terms.join('|') : null
 }
 

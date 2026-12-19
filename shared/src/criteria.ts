@@ -1,9 +1,9 @@
-import { findYear, hasOtherMake, matchMake, parseMileage, parsePrice, parseTitle } from './parse'
+import { findYear, hasOtherMake, looksLikeDealer, matchMake, parseMileage, parsePrice, parseTitle } from './parse'
 import type { RawListing, Settings } from './types'
 
 export function passesCriteria(l: RawListing, s: Settings): { ok: boolean; reason?: string } {
   const fail = (reason: string) => ({ ok: false, reason })
-  if (l.sellerType === 'dealer') return fail('dealer')
+  if (l.sellerType === 'dealer' || looksLikeDealer(`${l.title}\n${l.description}`)) return fail('dealer')
 
   const m = matchMake(l.title) ?? (hasOtherMake(l.title) ? null : matchMake(`${l.title} ${l.description}`))
   if (!m || !s.makes.includes(m.make)) return fail('make')

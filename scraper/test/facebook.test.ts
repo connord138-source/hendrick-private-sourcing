@@ -76,6 +76,12 @@ describe('parseDetail', () => {
     expect(d.locationText).toBe('Myrtle Beach, SC')
   })
 
+  it("the account's own listing (Mark as sold / Mark as pending) → dealer, so it is never bought", () => {
+    const own = DETAIL.replace('Seller information', 'Mark as sold</span><span>Mark as pending</span><span>Seller information')
+    expect(own).not.toBe(DETAIL)
+    expect(parseDetail(own, item(PORSCHE)).sellerType).toBe('dealer')
+  })
+
   it('no seller section → unknown', () => {
     expect(parseDetail('<html><body><h1>2020 McLaren 720S</h1><span>$210,000</span></body></html>', item('1')).sellerType).toBe('unknown')
   })

@@ -66,3 +66,10 @@ describe('passesCriteria', () => {
     expect(passesCriteria(L({ title: '2010 Porsche 911', mileageText: '90,000 miles', priceText: '$50,000' }), S).reason).toBe('year')
   })
 })
+
+describe('dealer wording in a "private" listing', () => {
+  it('fails with reason dealer', () => {
+    const l = L({ description: 'Clean title. *Trades Welcome* *Shipping Nationwide*' })
+    expect(passesCriteria(l, S)).toEqual({ ok: false, reason: 'dealer' })
+  })
+})

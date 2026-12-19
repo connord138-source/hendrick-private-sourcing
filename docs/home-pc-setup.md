@@ -64,6 +64,8 @@ Keys never go in chat or email. Paste them only into the places named in these g
 
    You should see a download progress bar and then the prompt again.
 
+Use `npm.cmd` (not `npm`) for the scraper commands below. In Windows PowerShell, plain `npm` drops the `--` before a flag such as `--login`, and the scraper then starts its normal schedule instead.
+
 ## Settings file
 
 7. Create the settings file from the template:
@@ -86,7 +88,7 @@ Keys never go in chat or email. Paste them only into the places named in these g
 9. Start the sign-in window:
 
    ```powershell
-   npm run start -w scraper -- --login
+   npm.cmd run start -w scraper -- --login
    ```
 
    A Chromium window opens on Facebook's sign-in page.
@@ -106,7 +108,7 @@ The Facebook and Craigslist readers were built against sample pages. They need o
 12. Run:
 
     ```powershell
-    npm run start -w scraper -- --save-fixtures
+    npm.cmd run start -w scraper -- --save-fixtures
     ```
 
     It visits each source once, saves each page it loads and posts nothing. It can take several minutes (it pauses between pages on purpose). When it ends you get the prompt back.
@@ -119,7 +121,7 @@ Wait for the developer's tuned update, then update the PC (see "Updating later")
 14. Run every source once, this time posting to the Worker:
 
     ```powershell
-    npm run start -w scraper -- --once
+    npm.cmd run start -w scraper -- --once
     ```
 
     The Chromium window opens, loads searches and closes at the end. Lines print as it goes.
@@ -239,7 +241,7 @@ If you are still on `phase-1`, `git pull` updates that branch. Once told to use 
 
 Do this after the first real run and the scheduled task are working.
 
-1. **A known listing appears.** Open a Marketplace or Craigslist listing you know matches (for example a Porsche 911 over $60,000 near you). Within a scheduled run or two it appears on the page's **All seen** tab. If you cannot wait, run `npm run start -w scraper -- --once` while the scheduled task is stopped.
+1. **A known listing appears.** Open a Marketplace or Craigslist listing you know matches (for example a Porsche 911 over $60,000 near you). Within a scheduled run or two it appears on the page's **All seen** tab. If you cannot wait, run `npm.cmd run start -w scraper -- --once` while the scheduled task is stopped.
 2. **A VIN gets valued.** On the page open **Get the VIN**, pick a listing that needs one, enter a real VIN and save. Within about 5 minutes (the Worker checks every five minutes) the car shows a value. If it stays unvalued, look at the **Health** tab's SpecScan row.
 3. **A push reaches the phone.** Either use the **Send Notification** form on https://pushover.net, or run this with your values typed in (not saved anywhere):
 
